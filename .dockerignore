@@ -1,0 +1,11 @@
+.git
+.venv
+models
+tests
+**/__pycache__
+.pytest_cache
+*.pptx
+*.gguf
+.env
+.env.*
+CLAUDE.md

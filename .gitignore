@@ -1,0 +1,43 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# --- Environments ---
+.venv/
+venv/
+
+# --- Models (baked into the Docker image at build time, never committed) ---
+models/
+*.gguf
+*.safetensors
+*.bin
+*.onnx
+
+# --- User decks (never commit uploaded or sample presentations) ---
+*.pptx
+*.ppt
+*.potx
+
+# --- Secrets & cloud credentials ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+.azure/
+azure*.json
+*credentials*.json
+*.publishsettings
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
