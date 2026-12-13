@@ -13,6 +13,8 @@ from datetime import date
 from html import escape
 
 import pymupdf
+
+from app.visual import annotate
 from PIL import Image
 
 MAX_THUMB_BYTES = 3 * 1024 * 1024
@@ -40,7 +42,7 @@ def _score_color(v: int) -> str:
     return "#2E7D32" if v >= 75 else "#E65100" if v >= 50 else "#C62828"
 
 
-def _thumb_bytes(data_url: str | None) -> bytes | None:
+def _thumb_bytes(data_url: str | None, flags: list | None = None) -> bytes | None:
     """Decode a client-supplied thumbnail and re-encode it (never embed untrusted bytes as-is)."""
     if not data_url or not isinstance(data_url, str) or not data_url.startswith("data:image/"):
         return None
@@ -54,11 +56,19 @@ def _thumb_bytes(data_url: str | None) -> bytes | None:
         with Image.open(io.BytesIO(raw)) as im:
             im = im.convert("RGB")
             im.thumbnail((900, 900))
+            boxes = [f for f in (flags or []) if isinstance(f, dict) and _valid_bbox(f.get("bbox"))]
+            if boxes:
+                im = annotate(im, [dict(f) for f in boxes])
             out = io.BytesIO()
             im.save(out, format="JPEG", quality=78)
             return out.getvalue()
     except Exception:
         return None
+
+
+def _valid_bbox(b) -> bool:
+    return (isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b)
+            and all(-0.5 <= v <= 1.5 for v in b))
 
 
 def build_pdf(report: dict, coaching: str | None = None) -> bytes:
@@ -75,6 +85,8 @@ def build_pdf(report: dict, coaching: str | None = None) -> bytes:
         meta += f" · {d['time_limit_min']:g} min"
     add(f"<p class='muted'>{meta} · generated {date.today().isoformat()} by PPT Analyzer</p>")
     add(f"<p><span class='score' style='color:{_score_color(overall)}'>{overall}</span><span class='muted'> / 100 overall</span></p>")
+    for adj in sc.get("adjustments") or []:
+        add(f"<p class='muted'>{adj['points']} points: {escape(adj['reason'])}.</p>")
 
     crit = sc.get("criteria") or {}
     if crit:
@@ -128,7 +140,7 @@ def build_pdf(report: dict, coaching: str | None = None) -> bytes:
     for s in report.get("slides") or []:
         idx = int(s.get("index", 0))
         add(f"<h3>Slide {idx}: {escape(str(s.get('title') or '(no title)'))}</h3>")
-        img = _thumb_bytes(s.get("thumbnail"))
+        img = _thumb_bytes(s.get("thumbnail"), s.get("flags"))
         if img:
             name = f"slide{idx}.jpg"
             archive.add(img, name)

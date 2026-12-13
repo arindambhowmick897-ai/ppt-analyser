@@ -32,11 +32,13 @@ RUN uv run --no-sync python scripts/download_models.py && rm -rf /app/models/.ca
 
 # 3) App code.
 COPY app ./app
+COPY web ./web
 
 # Never reach out to Hugging Face at runtime.
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PATH="/app/.venv/bin:$PATH"
 
-RUN useradd --create-home --uid 10001 appuser && chown -R appuser /app
+# Read-only access to /app is enough (no chown: it would copy the 1 GB model into a second layer).
+RUN useradd --create-home --uid 10001 appuser
 USER appuser
 
 EXPOSE 8000

@@ -151,7 +151,7 @@ def test_uploads_stay_in_memory():
 def test_api_end_to_end(deck_bytes):
     with TestClient(app) as client:
         assert client.get("/health").json()["status"] == "ok"
-        assert len(client.get("/profiles").json()) == 6
+        assert len(client.get("/profiles").json()) == 8
         files = {"file": ("deck.pptx", deck_bytes, "application/vnd.openxmlformats-officedocument.presentationml.presentation")}
         resp = client.post("/analyze", files=files, data={"profile": "investor", "time_limit_min": "10"})
         assert resp.status_code == 200, resp.text
@@ -165,3 +165,11 @@ def test_api_end_to_end(deck_bytes):
         assert junk.status_code == 400
         wrong = client.post("/analyze", files=files, data={"profile": "nope"})
         assert wrong.status_code == 422
+
+
+def test_web_ui_served():
+    with TestClient(app) as client:
+        page = client.get("/")
+        assert page.status_code == 200 and "Check my deck" in page.text
+        assert client.get("/app.js").status_code == 200
+        assert client.get("/health").json()["status"] == "ok"  # API routes still win over the static mount

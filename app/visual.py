@@ -18,6 +18,7 @@ import base64
 import io
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -31,7 +32,7 @@ from statistics import median
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from app.analyzer import DeckData, Flag, ShapeGeom
+from app.analyzer import DeckData, Flag, ShapeGeom, is_big_stat, is_label
 
 log = logging.getLogger(__name__)
 
@@ -106,7 +107,9 @@ def _scratch_base() -> str | None:
 
 def render_pdf(data: bytes, soffice: str) -> bytes:
     """Convert .pptx bytes to PDF bytes with LibreOffice headless; deletes all temp files."""
-    profile_dir = Path(tempfile.gettempdir()) / "ppt-analyzer-lo-profile"  # LibreOffice settings only
+    # LibreOffice settings only. One folder per process: a second LibreOffice using the same
+    # folder (another worker, or a script run by hand) makes the conversion fail with exit 1.
+    profile_dir = Path(tempfile.gettempdir()) / f"ppt-analyzer-lo-profile-{os.getpid()}"
     with _render_lock, tempfile.TemporaryDirectory(prefix="pptx-", dir=_scratch_base()) as work:
         src = Path(work) / "deck.pptx"
         src.write_bytes(data)
@@ -117,11 +120,15 @@ def render_pdf(data: bytes, soffice: str) -> bytes:
             "--convert-to", "pdf:impress_pdf_Export",
             "--outdir", work, str(src),
         ]
-        try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=RENDER_TIMEOUT_S, check=False)
-        except subprocess.TimeoutExpired as exc:
-            raise RuntimeError("Rendering timed out") from exc
         out = Path(work) / "deck.pdf"
+        for attempt in range(2):  # one retry: a first failure is often a passing clash, not the deck
+            try:
+                proc = subprocess.run(cmd, capture_output=True, timeout=RENDER_TIMEOUT_S, check=False)
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError("Rendering timed out") from exc
+            if out.exists():
+                break
+            log.warning("LibreOffice exit %s on attempt %d", proc.returncode, attempt + 1)
         if not out.exists():
             raise RuntimeError(f"LibreOffice produced no PDF (exit {proc.returncode})")
         return out.read_bytes()
@@ -303,6 +310,9 @@ def _small(img: np.ndarray, w: int) -> np.ndarray:
 # --------------------------------------------------------------------------- rendered checks
 
 
+_NUMBER_ONLY_RE = re.compile(r"[\W_]*\d{1,3}[\W_]*")
+
+
 def _contrast_check(slide_no: int, img: np.ndarray, spans: list[dict], size_px: tuple[int, int]) -> tuple[list[Flag], int, int]:
     """WCAG contrast of each text span vs. the pixels actually behind it."""
     w, h = size_px
@@ -313,6 +323,8 @@ def _contrast_check(slide_no: int, img: np.ndarray, spans: list[dict], size_px: 
         x0, y0, x1, y1 = max(0, x0), max(0, y0), min(w, x1), min(h, y1)
         if x1 - x0 < 3 or y1 - y0 < 3:
             continue
+        if _NUMBER_ONLY_RE.fullmatch(sp["text"].strip()):
+            continue  # faded card numbers ("01", "02") are decoration, not text to read
         region = img[y0:y1, x0:x1].reshape(-1, 3).astype(np.float32)
         text_rgb = np.array(sp["rgb"], dtype=np.float32)
         dist = np.linalg.norm(region - text_rgb, axis=1)
@@ -338,6 +350,33 @@ def _contrast_check(slide_no: int, img: np.ndarray, spans: list[dict], size_px: 
             slide_no, [round(v, 4) for v in box],
         ))
     return flags, total_chars, ok_chars
+
+
+def visual_groups(shapes: list[ShapeGeom]) -> int:
+    """How many separate things the eye sees: shapes that overlap (a card's background and the
+    icon, heading and text on it) merge into one group, so a tidy grid of cards counts per card."""
+    boxes = [g.bbox for g in shapes]
+    parent = list(range(len(boxes)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    pad = 0.004  # touching edges count as one group
+    for i, a in enumerate(boxes):
+        for j in range(i + 1, len(boxes)):
+            b = boxes[j]
+            if (a[0] - pad < b[0] + b[2] and b[0] - pad < a[0] + a[2]
+                    and a[1] - pad < b[1] + b[3] and b[1] - pad < a[1] + a[3]):
+                parent[find(i)] = find(j)
+    return len({find(i) for i in range(len(boxes))})
+
+
+# Grouped, not raw, counts: 5 cards in a row is 5 things to look at, not 25.
+MAX_GROUPS = 9
+MIN_WHITESPACE = 0.30
 
 
 def _layout_metrics(img: np.ndarray, picture_mask_small: np.ndarray) -> dict:
@@ -462,7 +501,8 @@ def geometry_checks(deck: DeckData, rendered: bool = False) -> list[Flag]:
 
         # Visual hierarchy: title must be clearly bigger than body text.
         title_sizes = [r.size_pt for r in s.runs if r.is_title and r.size_pt]
-        body_sizes = [r.size_pt for r in s.runs if not r.is_title and not r.is_furniture and r.size_pt]
+        body_sizes = [r.size_pt for r in s.runs if not r.is_title and not r.is_furniture and r.size_pt
+                      and not is_big_stat(r.text) and not is_label(r.text)]
         if title_sizes and body_sizes and max(title_sizes) <= max(body_sizes) * 1.1:
             flags.append(Flag(
                 "WEAK_HIERARCHY", "low",
@@ -587,9 +627,12 @@ def _rendered_checks(data: bytes, deck: DeckData, soffice: str, result: VisualRe
         small = _small(img, 320)
         pmask = _image_mask(s.shapes, small.shape[1], small.shape[0])
         m = _layout_metrics(img, pmask)
-        non_furniture = [g for g in s.shapes if not g.is_furniture and not (g.kind == "other" and g.bbox[2] * g.bbox[3] < 0.01)]
-        if (m["whitespace"] is not None and m["whitespace"] < 0.35 and s.word_count) or len(non_furniture) > 15:
-            ws = (f"{len(non_furniture)} separate elements" if len(non_furniture) > 15
+        non_furniture = [g for g in s.shapes if not g.is_furniture and not (g.kind == "other" and g.bbox[2] * g.bbox[3] < 0.01)
+                         and not (g.bbox[2] >= 0.9 and g.bbox[3] >= 0.9)]  # full-slide backgrounds are not content
+        groups = visual_groups(non_furniture)
+        cramped = m["whitespace"] is not None and m["whitespace"] < MIN_WHITESPACE and s.word_count
+        if cramped or groups > MAX_GROUPS:
+            ws = (f"{groups} separate groups of content" if groups > MAX_GROUPS
                   else f"only {m['whitespace'] * 100:.0f}% empty space")
             result.flags.append(Flag(
                 "CLUTTERED", "medium", f"Slide looks crowded ({ws}).",
@@ -637,21 +680,27 @@ def _font(size: int):
         return ImageFont.load_default()
 
 
+def number_flags(flags: list[dict]) -> None:
+    """Give each flag that has a bbox a marker number (1, 2, ...), in flag order."""
+    n = 0
+    for f in flags:
+        if f.get("bbox"):
+            n += 1
+            f["marker"] = n
+
+
 def annotate(img: Image.Image, flags: list[dict]) -> Image.Image:
-    """Draw numbered red boxes for flags that have a bbox; sets flag['marker'] = n."""
+    """Draw numbered red boxes for flags that have a bbox (used for the PDF report); sets markers."""
     img = img.copy()
     draw = ImageDraw.Draw(img)
     W, H = img.size
     stroke = max(3, W // 300)
     font = _font(max(14, W // 45))
+    number_flags(flags)
     boxes: dict[tuple, list[int]] = defaultdict(list)
-    n = 0
     for f in flags:
-        if not f.get("bbox"):
-            continue
-        n += 1
-        f["marker"] = n
-        boxes[tuple(f["bbox"])].append(n)
+        if f.get("bbox") and f.get("marker"):
+            boxes[tuple(f["bbox"])].append(f["marker"])
     placed: list[tuple[float, float, float, float]] = []  # label rectangles already drawn
     for (x, y, w, h), markers in boxes.items():
         x0, y0 = max(0, x * W), max(0, y * H)
@@ -689,5 +738,8 @@ def attach_thumbnails(result: VisualResult, slides_out: list[dict]) -> None:
     for s in slides_out:
         img = result.images.get(s["index"])
         if img is not None:
-            s["thumbnail"] = to_data_url(annotate(img, s["flags"]))
+            # Clean slide image: the web page draws the marks itself (as red pen over the image),
+            # and the PDF builder draws boxes from the same bboxes.
+            number_flags(s["flags"])
+            s["thumbnail"] = to_data_url(img)
     result.images.clear()  # free memory as soon as thumbnails are encoded

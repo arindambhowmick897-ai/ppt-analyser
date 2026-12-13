@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PPT Analyzer: check your slides before you present</title>
+  <meta name="description" content="Upload a PowerPoint deck and get font sizes, contrast, structure and pacing measured, with every problem marked on your slides. Free, private, no sign-up.">
+  <meta name="theme-color" content="#0F2A21">
+  <link rel="preload" href="fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/archivo-wdth-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="glow-field" aria-hidden="true"></div>
+  <div class="cursor-glow" aria-hidden="true"></div>
+
+  <div class="stage lit-surface" id="stage">
+    <div class="stage-photo" id="stage-photo" aria-hidden="true">
+      <img src="img/hall-1600.webp" srcset="img/hall-1600.webp 1600w, img/hall-2400.webp 2400w" sizes="100vw" alt="" width="2400" height="1340" fetchpriority="high">
+    </div>
+    <div class="stage-light" aria-hidden="true"></div>
+    <div class="edge-ring" aria-hidden="true"></div>
+    <header class="topbar wrap">
+      <a class="brand" href="./" aria-label="PPT Analyzer home">
+        <svg class="brand-mark" viewBox="0 0 32 24" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="18" rx="1.5"/><rect class="pen" x="6" y="6" width="12" height="8"/><path d="M16 19.5 L16 23"/></svg>
+        PPT Analyzer
+      </a>
+      <nav class="nav" id="site-nav" aria-label="Sections">
+        <a href="#checks">What we check</a>
+        <a href="#how">How it works</a>
+        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/arindambhowmick897-ai/ppt-analyzer">GitHub</a>
+      </nav>
+      <div class="topbar-end">
+        <p class="server" id="server-status" aria-live="polite"></p>
+        <a class="btn btn-light btn-sm" href="#landing" id="nav-cta">Check my deck</a>
+      </div>
+    </header>
+
+    <!-- ============================================================ landing hero -->
+    <section class="hero wrap" id="landing-hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title"><span class="ln"><span>See your slides</span></span> <span class="ln"><span>from the back&nbsp;row.</span></span></h1>
+        <p class="hero-tag"><span aria-hidden="true"></span>For every kind of deck: meetings, lectures, pitches and reviews</p>
+      </div>
+
+      <div class="hero-foot">
+        <div class="hero-lede">
+          <p class="lede">Upload a PowerPoint deck. We measure every font size, contrast ratio, word count and section, then circle each problem on your slides in red, before your audience finds it.</p>
+          <div class="hero-cta">
+            <a class="btn btn-pen btn-big-ish" href="#landing">Check your deck</a>
+            <p class="hero-facts">Free. No sign-up. Never stored.</p>
+          </div>
+        </div>
+
+        <p class="hero-stat"><b><span data-count="8">8</span></b> checks on every slide<small>in about 3 seconds</small></p>
+
+        <figure class="screen hero-card" id="screen" aria-labelledby="screen-cap">
+          <p class="card-h">A results slide, marked up</p>
+          <div class="screen-surface" id="screen-surface">
+          <svg viewBox="0 0 640 360" role="img" aria-labelledby="sample-desc" class="slide-svg">
+            <desc id="sample-desc">A sample results slide with three problems circled in red pen: 9.5 point body text, pale grey text with 1.7 to 1 contrast, and a stretched photo.</desc>
+            <rect class="s-bg" width="640" height="360"/>
+            <text class="s-title" x="36" y="62">Results</text>
+            <g class="s-body">
+              <text x="36" y="104">• Battery state of charge held between 20% and 80% under full load</text>
+              <text x="36" y="122">• INA219 sensors read within 0.3% of a bench multimeter</text>
+              <text x="36" y="140">• Wi-Fi dashboard refreshes every 2 s with under 150 ms delay</text>
+              <text x="36" y="158">• Load shedding relay switched in 40 ms at the 11.2 V cutoff</text>
+              <text x="36" y="176">• Total hardware cost ₹2,850, a third of commercial monitors</text>
+            </g>
+            <text class="s-pale" x="36" y="232">Measured over 14 days on a 100 W rooftop panel</text>
+            <text class="s-pale" x="36" y="250">in Bhopal, March 2026.</text>
+            <g class="s-img"><rect x="398" y="86" width="206" height="180"/><path d="M398 266 L462 186 L506 236 L546 200 L604 266 Z"/><circle cx="566" cy="124" r="15"/></g>
+            <g class="pen-mark m1"><path pathLength="1" d="M28 90 C 120 84, 300 86, 382 90 C 386 130, 384 160, 380 186 C 300 190, 110 189, 28 186 C 25 150, 26 118, 28 90 Z"/></g>
+            <g class="pen-mark m2"><path pathLength="1" d="M28 218 C 140 214, 260 216, 340 219 C 343 234, 342 248, 339 260 C 240 263, 120 262, 29 259 C 26 245, 26 230, 28 218 Z"/></g>
+            <g class="pen-mark m3"><path pathLength="1" d="M390 78 C 470 74, 560 75, 612 79 C 615 150, 614 220, 611 274 C 540 278, 450 277, 391 273 C 387 200, 388 130, 390 78 Z"/></g>
+            <g class="pen-num" aria-hidden="true">
+              <text class="n1" x="388" y="112">1</text><text class="n2" x="348" y="246">2</text><text class="n3" x="616" y="70">3</text>
+            </g>
+          </svg>
+          </div>
+          <figcaption id="screen-cap">
+            <ol class="pen-notes">
+              <li class="n1">9.5 pt text: the back row can't read it</li>
+              <li class="n2">contrast 1.7 : 1, needs 4.5 : 1</li>
+              <li class="n3">photo stretched 18%</li>
+            </ol>
+            <div class="seat">
+              <label for="seat-range">Where you sit</label>
+              <input type="range" id="seat-range" min="1" max="20" value="1" step="1" aria-describedby="seat-out">
+              <div class="seat-scale" aria-hidden="true"><span>Front row</span><span>Back row</span></div>
+              <output id="seat-out" for="seat-range">Row 1: everything is readable up close.</output>
+            </div>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ============================================================ report header (on stage) -->
+    <section class="report-top wrap" id="report-top" hidden aria-labelledby="report-title">
+      <div class="report-id">
+        <h1 id="report-title" class="deck-name" tabindex="-1"></h1>
+        <p class="deck-meta" id="deck-meta"></p>
+        <label class="rejudge">Judged as a
+          <select id="re-purpose" aria-describedby="rejudge-note"></select>
+        </label>
+        <p class="rejudge-note" id="rejudge-note">Change it to re-check the same file, no upload needed.</p>
+        <div class="actions">
+          <button type="button" class="btn btn-ghost" id="btn-pdf">Download PDF report</button>
+          <button type="button" class="btn btn-link" id="btn-again">Check another deck</button>
+        </div>
+      </div>
+      <div class="scorecard">
+        <div class="score-col">
+          <p class="hero-score"><span class="hero-num" id="score-num"></span><span class="hero-of">/100</span><span class="hero-band" id="score-band"></span></p>
+          <ul class="score-adj" id="score-adj" hidden></ul>
+        </div>
+        <table class="meters" aria-label="Scores by criterion, weakest first">
+          <thead class="visually-hidden"><tr><th scope="col">Criterion</th><th scope="col">Score out of 100</th><th scope="col">Status</th></tr></thead>
+          <tbody id="criteria"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <main id="main">
+    <!-- ============================================================ upload -->
+    <section class="desk wrap" id="landing" aria-labelledby="desk-title">
+      <div class="sec-head reveal">
+        <h2 id="desk-title" class="big-h">Check your deck.</h2>
+        <p>Three steps, about ten seconds. Pick who will watch it, because a team meeting allows more words than a sales pitch.</p>
+      </div>
+      <form id="upload-form" class="upload reveal spot" novalidate>
+        <div class="upload-file">
+          <h2 class="step-h"><span class="step-n">1</span> Your deck</h2>
+          <div class="drop" id="drop">
+            <input type="file" id="file" name="file" class="visually-hidden" tabindex="-1" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation">
+            <button type="button" class="drop-btn" id="drop-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="source-menu">
+              <svg class="drop-icon" viewBox="0 0 48 36" aria-hidden="true"><rect x="2" y="2" width="44" height="28" rx="2"/><path d="M24 23 V10 M18 15 L24 9 L30 15"/></svg>
+              <span class="drop-main" id="drop-label">Drop a .pptx here, or choose where it is</span>
+              <span class="drop-sub" id="drop-sub">Your computer, Google Drive, Dropbox, OneDrive or a link. Up to 50&nbsp;MB.</span>
+            </button>
+            <div class="source-menu" id="source-menu" role="menu" aria-label="Choose where your deck is" hidden>
+              <button type="button" role="menuitem" data-src="computer"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico-line"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M1.5 20h21"/></svg><span><b>Your computer</b><small>A .pptx file on this device</small></span></button>
+              <button type="button" role="menuitem" data-src="drive"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#0F9D58" d="M8.1 3h7.8l7.6 13.2-3.9 6.8z"/><path fill="#FFC107" d="M8.1 3 .5 16.2l3.9 6.8L12 9.8z"/><path fill="#2684FC" d="M4.4 23h15.2l3.9-6.8H8.3z"/></svg><span><b>Google Drive</b><small>A .pptx or a Google Slides deck</small></span></button>
+              <button type="button" role="menuitem" data-src="dropbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#0061FE" d="M6 2 0 5.9l6 3.8 6-3.8zm12 0-6 3.9 6 3.8 6-3.8zM0 13.5l6 3.9 6-3.9-6-3.8zm18-3.8-6 3.8 6 3.9 6-3.9zM6 18.7l6 3.8 6-3.8-6-3.8z"/></svg><span><b>Dropbox</b><small>A shared .pptx</small></span></button>
+              <button type="button" role="menuitem" data-src="onedrive"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#0364B8" d="M9.6 8.6a6 6 0 0 1 10.9 1.7A4.6 4.6 0 0 1 19.4 19H7.5a5.5 5.5 0 0 1-.3-11 6 6 0 0 1 2.4.6z"/><path fill="#28A8EA" d="M6.6 19H19.4a4 4 0 0 0 .9-7.9 6 6 0 0 0-11.6-1A5 5 0 0 0 6.6 19z" opacity=".85"/></svg><span><b>OneDrive</b><small>A shared .pptx</small></span></button>
+              <button type="button" role="menuitem" data-src="link"><svg viewBox="0 0 24 24" aria-hidden="true" class="ico-line"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg><span><b>Paste a link</b><small>Any share link from the above</small></span></button>
+            </div>
+          </div>
+          <p class="privacy"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>Analysed in memory and deleted straight after. No third-party AI ever sees it.</p>
+          <div class="row-time">
+            <label for="time-limit">Time limit</label>
+            <div class="time-input"><input type="number" id="time-limit" name="time_limit_min" min="1" max="240" step="1" inputmode="numeric" autocomplete="off" placeholder="e.g. 5"><span>minutes, optional</span></div>
+          </div>
+          <fieldset class="row-delivery">
+            <legend>How will people see it?</legend>
+            <label class="seg"><input type="radio" name="delivery" value="present" checked><span><b>Presented</b><small>On a projector or big screen, while you talk</small></span></label>
+            <label class="seg"><input type="radio" name="delivery" value="read"><span><b>Read on their screen</b><small>A submission, handout or emailed deck</small></span></label>
+          </fieldset>
+        </div>
+
+        <fieldset class="upload-purpose">
+          <legend class="step-h"><span class="step-n">2</span> Who will watch it?</legend>
+          <div class="purpose-grid" id="purpose-grid"></div>
+          <div class="custom" id="custom-fields" hidden>
+            <label for="custom-purpose">Describe the presentation</label>
+            <input type="text" id="custom-purpose" name="custom_purpose" maxlength="300" autocomplete="off" placeholder="Final-year capstone demo for the department panel…">
+            <label for="rubric">Grading rubric <span class="optional">optional, one criterion per line</span></label>
+            <textarea id="rubric" name="rubric" rows="4" maxlength="5000" autocomplete="off" placeholder="Problem clarity (10 marks)&#10;Innovation&#10;Technical depth&#10;Presentation skills"></textarea>
+          </div>
+        </fieldset>
+
+        <div class="upload-go">
+          <h2 class="step-h"><span class="step-n">3</span> Check it</h2>
+          <button type="submit" class="btn btn-pen btn-big" id="submit">Check my deck</button>
+          <p class="form-status" id="form-status" role="status" aria-live="polite"></p>
+          <ol class="progress" id="progress" hidden aria-label="Progress">
+            <li>Uploading</li>
+            <li>Reading text, fonts and images</li>
+            <li>Rendering slides for contrast and layout</li>
+            <li>Marking problems in red</li>
+          </ol>
+        </div>
+      </form>
+
+    </section>
+
+
+    <!-- ============================================================ landing story -->
+    <div class="landing-more" id="landing-more">
+      <section class="more wrap" aria-labelledby="more-title">
+        <div class="more-copy">
+          <h2 id="more-title" class="big-h reveal">More than a word&nbsp;counter.</h2>
+          <p class="reveal" style="--d:1">Most deck checkers count words. This one renders every slide, measures it the way an audience sees it, and tells you exactly what to change, slide by slide.</p>
+        </div>
+        <ul class="tiles">
+          <li class="tile reveal spot" style="--d:0">
+            <div class="tile-img"><img src="img/desk-800.webp" alt="" width="800" height="447" loading="lazy"></div>
+            <div><h3>Measured, not guessed</h3><p>Font sizes are traced through the slide master. Contrast comes from the rendered pixels.</p></div>
+          </li>
+          <li class="tile reveal spot" style="--d:1">
+            <div class="tile-img tile-pen" aria-hidden="true"><svg viewBox="0 0 160 120"><rect x="14" y="18" width="132" height="84" rx="4" fill="#FCFBF8"/><rect x="26" y="32" width="70" height="9" rx="2" fill="#1F3A30"/><rect x="26" y="52" width="96" height="4" rx="2" fill="#9AA8A1"/><rect x="26" y="62" width="88" height="4" rx="2" fill="#9AA8A1"/><rect x="26" y="72" width="92" height="4" rx="2" fill="#9AA8A1"/><path class="tile-loop" pathLength="1" d="M20 47 C60 44 110 45 128 48 C131 62 130 74 127 82 C90 85 50 84 21 81 C18 70 18 56 20 47 Z"/><text x="132" y="46">1</text></svg></div>
+            <div><h3>Circled in red</h3><p>Every problem is marked on the slide it lives on, with the exact fix beside it.</p></div>
+          </li>
+          <li class="tile reveal spot" style="--d:2">
+            <div class="tile-img"><img src="img/stage-800.webp" alt="" width="800" height="447" loading="lazy"></div>
+            <div><h3>Ready for the stage</h3><p>Pacing for your time slot and the sections your audience expects, in their order.</p></div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="checks wrap" id="checks" aria-labelledby="checks-title">
+        <div class="sec-head reveal">
+          <h2 id="checks-title" class="big-h">Eight things the back row notices.</h2>
+          <p>Each one scored out of 100, weakest first, so you know where an hour of work counts most.</p>
+        </div>
+        <ol class="check-grid">
+          <li class="reveal" style="--d:0"><b>Font sizes</b><span>Nothing under the minimum for your room.</span></li>
+          <li class="reveal" style="--d:1"><b>Concise text</b><span>Words per slide against your purpose's cap.</span></li>
+          <li class="reveal" style="--d:2"><b>Readability</b><span>Long sentences and long words, flagged.</span></li>
+          <li class="reveal" style="--d:3"><b>Contrast</b><span>Text against its real background, from pixels.</span></li>
+          <li class="reveal" style="--d:0"><b>Layout</b><span>Alignment, clutter, balance and white space.</span></li>
+          <li class="reveal" style="--d:1"><b>Images</b><span>Blurry, low-resolution or stretched photos.</span></li>
+          <li class="reveal" style="--d:2"><b>Structure</b><span>Missing sections, matched by meaning.</span></li>
+          <li class="reveal" style="--d:3"><b>Pacing</b><span>Slide count against your time limit.</span></li>
+        </ol>
+      </section>
+
+      <section class="band lit-surface" aria-labelledby="band-title">
+        <div class="band-light" aria-hidden="true"></div>
+        <div class="edge-ring" aria-hidden="true"></div>
+        <div class="band-photo" aria-hidden="true"><img src="img/stage-1600.webp" alt="" width="1600" height="893" loading="lazy"></div>
+        <div class="band-inner wrap">
+          <h2 id="band-title" class="reveal">The back row decides whether your slide&nbsp;worked.</h2>
+          <a class="btn btn-light reveal" style="--d:1" href="#landing">Check my deck</a>
+        </div>
+      </section>
+
+      <section class="how wrap" id="how" aria-labelledby="how-title">
+        <h2 id="how-title" class="big-h reveal">How it works</h2>
+        <ol class="how-steps">
+          <li class="reveal" style="--d:0"><b>Upload and pick the audience.</b> A work meeting, client pitch, lecture, viva, hackathon or research talk, or your own rubric.</li>
+          <li class="reveal" style="--d:1"><b>We render and measure.</b> Each slide is drawn, measured and marked in red in a few seconds.</li>
+          <li class="reveal" style="--d:2"><b>Fix it, or hand it to your AI.</b> Follow the top five fixes, or copy a ready-made prompt for ChatGPT, Claude, Gemini or Gamma.</li>
+        </ol>
+      </section>
+
+      <section class="privacy-strip wrap" id="privacy" aria-labelledby="privacy-title">
+        <div class="privacy-card reveal spot">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="10" y="21" width="28" height="20" rx="4"/><path d="M16 21v-6a8 8 0 0 1 16 0v6"/><path d="M24 29v5"/></svg>
+          <div>
+            <h2 id="privacy-title">Your deck never leaves memory.</h2>
+            <p>It is analysed in memory on our own server and deleted straight after. No file is saved, and no third-party AI service ever sees it.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- ============================================================ report body -->
+    <section class="report wrap" id="report" hidden aria-label="Report">
+      <p class="notice" id="visual-notice" hidden></p>
+
+      <div class="brief">
+        <section class="fixes-block spot" aria-labelledby="fixes-title">
+          <h2 id="fixes-title">Fix these first</h2>
+          <ol class="fixes" id="fixes"></ol>
+          <div class="handoff">
+            <p><b>Let your AI do the rewriting.</b> We turn this audit, with your slide text and every measurement, into a prompt for ChatGPT, Claude, Gemini or Gamma.</p>
+            <button type="button" class="btn btn-pen" id="btn-prompt">Generate prompt for your AI</button>
+          </div>
+        </section>
+        <section class="coach spot" aria-labelledby="coach-title">
+          <h2 id="coach-title">Speaker notes from your AI coach</h2>
+          <div class="coach-text" id="coach-text" aria-busy="true"></div>
+          <p class="visually-hidden" id="coach-status" role="status"></p>
+          <p class="coach-src" id="coach-src"></p>
+        </section>
+      </div>
+
+      <section class="story" aria-labelledby="sections-title">
+        <h2 id="sections-title">Your storyline</h2>
+        <p class="story-sub" id="story-sub"></p>
+        <ol class="track" id="sections"></ol>
+      </section>
+
+      <section class="deckwide" aria-labelledby="deck-title">
+        <h2 id="deck-title">Across the whole deck</h2>
+        <div class="deckwide-grid">
+          <ul class="deckflags" id="deckflags"></ul>
+          <div class="palette" id="palette"></div>
+        </div>
+      </section>
+
+      <section class="lighttable" aria-labelledby="slides-title">
+        <div class="lt-head">
+          <h2 id="slides-title">Slide by slide</h2>
+          <label class="toggle"><input type="checkbox" id="only-issues"><span class="toggle-ui" aria-hidden="true"></span> Only slides with problems</label>
+        </div>
+        <div class="lt spot">
+          <ol class="filmstrip" id="filmstrip" aria-label="Slides"></ol>
+          <div class="viewer" id="viewer">
+            <div class="viewer-slide" id="viewer-slide"></div>
+            <div class="viewer-side">
+              <div class="viewer-nav">
+                <button type="button" class="btn btn-icon" id="prev" aria-label="Previous slide"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 L5 8 L10 13"/></svg></button>
+                <p class="viewer-count" id="viewer-count" aria-live="polite"></p>
+                <button type="button" class="btn btn-icon" id="next" aria-label="Next slide"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 L11 8 L6 13"/></svg></button>
+              </div>
+              <h3 class="viewer-title" id="viewer-title"></h3>
+              <p class="viewer-meta" id="viewer-meta"></p>
+              <ul class="flags" id="viewer-flags"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="foot wrap">
+    <p class="foot-brand">PPT Analyzer</p>
+    <p>Free and open source. <a href="https://github.com/arindambhowmick897-ai/ppt-analyzer">Source code on GitHub</a>, MIT licence.</p>
+  </footer>
+
+  <dialog class="dlg" id="prompt-dialog" aria-labelledby="prompt-title">
+    <form method="dialog" class="dlg-inner">
+      <h2 id="prompt-title">Prompt for your AI assistant</h2>
+      <p>Paste this into ChatGPT, Claude, Gemini, Copilot or Gamma. It carries your slide text and every measured problem, so the assistant can rewrite the deck properly.</p>
+      <textarea id="prompt-text" rows="16" readonly></textarea>
+      <div class="dlg-actions">
+        <button type="button" class="btn btn-pen" id="btn-copy">Copy prompt</button>
+        <button type="submit" class="btn btn-link btn-link-dark">Close</button>
+        <p class="visually-hidden" id="copy-status" role="status"></p>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dlg dlg-link" id="link-dialog" aria-labelledby="link-title">
+    <form class="dlg-inner" id="link-form" novalidate>
+      <h2 id="link-title">Get your deck from a link</h2>
+      <ol class="link-steps" id="link-steps"></ol>
+      <label for="link-url">Share link</label>
+      <input type="url" id="link-url" name="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…" required>
+      <p class="link-status" id="link-status" role="status" aria-live="polite"></p>
+      <p class="link-note">We download the file once, in memory, and delete it after the check. The link must be shared so anyone with it can view, but only until the deck arrives: once its name shows in the upload box, you can set it back to private.</p>
+      <div class="dlg-actions">
+        <button type="submit" class="btn btn-pen" id="link-go">Get the deck</button>
+        <button type="button" class="btn btn-link btn-link-dark" id="link-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dlg dlg-wide" id="zoom-dialog" aria-labelledby="zoom-title">
+    <form method="dialog" class="dlg-inner">
+      <h2 id="zoom-title"></h2>
+      <div id="zoom-body"></div>
+      <div class="dlg-actions"><button type="submit" class="btn btn-link btn-link-dark">Close</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

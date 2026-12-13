@@ -526,7 +526,15 @@ WEAK_AT = 0.35
 
 
 def _keyword_hit(keywords: tuple[str, ...], text: str) -> bool:
-    return any(re.search(rf"(?<![a-z]){re.escape(k)}(?![a-z])", text) for k in keywords if k)
+    """A keyword is a whole word or phrase; one starting with "re:" is a regular expression,
+    for phrasings such as "what CircuitLens does"."""
+    for k in keywords:
+        if not k:
+            continue
+        pattern = k[3:] if k.startswith("re:") else rf"(?<![a-z]){re.escape(k)}(?![a-z])"
+        if re.search(pattern, text):
+            return True
+    return False
 
 
 def match_sections(slides: list[SlideData], sections: tuple[Section, ...]) -> tuple[list[dict], str]:
@@ -594,6 +602,26 @@ def _slides_str(nums: list[int], limit: int = 8) -> str:
     return shown + (f" (+{len(nums) - limit} more)" if len(nums) > limit else "")
 
 
+_NUMBERISH_RE = re.compile(r"[\W\d_]+")
+
+
+def is_label(text: str) -> bool:
+    """Short decorative text that is not read as body copy: a section eyebrow such as
+    "03 SCHEMATIC", a card number such as "01", or a tag such as "SAFETY TIER 1"."""
+    t = text.strip()
+    if not t or len(WORD_RE.findall(t)) > 3:
+        return False
+    return bool(_NUMBERISH_RE.fullmatch(t)) or (t.upper() == t and any(c.isalpha() for c in t))
+
+
+def is_big_stat(text: str) -> bool:
+    """A one- or two-word callout such as "Hours" or "94%", set large on purpose."""
+    return 0 < len(WORD_RE.findall(text.strip())) <= 2
+
+
+LABEL_MIN_PT = 9.0  # labels may be small, but not unreadable
+
+
 def _meaningful(text: str) -> bool:
     """Ignore runs like '.' or '|' that are too short to judge as text."""
     return sum(ch.isalnum() for ch in text) >= 2
@@ -628,13 +656,14 @@ def run_checks(deck: DeckData, profile: Profile, time_limit_min: float | None) -
         long_paras = [p for p in s.body_paragraphs if len(WORD_RE.findall(p)) > 25]
         if long_paras and not is_cover:
             flags.append(Flag(
-                "LONG_SENTENCE", "low", f"{len(long_paras)} bullet(s) longer than 25 words.",
+                "LONG_SENTENCE", "low", (f"{len(long_paras)} bullet longer than 25 words." if len(long_paras) == 1 else f"{len(long_paras)} bullets longer than 25 words."),
                 "Rewrite as short phrases (under 12 words each).", n, s.largest_text_bbox,
             ))
         if not s.title and n != 1:
             flags.append(Flag("MISSING_TITLE", "low", "No slide title.", "Add a short, specific title that states the slide's point.", n))
 
-        small = [r for r in s.runs if r.size_pt is not None and not r.is_furniture and _meaningful(r.text) and r.size_pt < min_font]
+        small = [r for r in s.runs if r.size_pt is not None and not r.is_furniture and _meaningful(r.text)
+                 and r.size_pt < (LABEL_MIN_PT if is_label(r.text) else min_font)]
         if small:
             smallest = min(small, key=lambda r: r.size_pt)
             sev = "high" if smallest.size_pt < min_font - 6 else "medium"
@@ -684,7 +713,7 @@ def run_checks(deck: DeckData, profile: Profile, time_limit_min: float | None) -
         fre = round(textstat.flesch_reading_ease(body.replace("\n", ". ")), 1)
         if fre < 30:
             flags.append(Flag(
-                "HARD_TO_READ", "medium", f"Text is dense (Flesch reading ease {fre}; aim for 50+).",
+                "HARD_TO_READ", "medium", f"Hard to read: long sentences and long words (reading-ease score {fre:.0f} out of 100; aim for 50 or more).",
                 "Use shorter sentences and plainer words; replace paragraphs with keyword bullets or visuals.",
             ))
     stats["reading_ease"] = fre
@@ -727,10 +756,12 @@ def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[di
 
     # Content density: per-slide word overage, plus bullet/sentence penalties.
     per_slide = []
+    crowded = 0
     for s in slides:
         if s.index == 1 and len(slides) > 1:
             continue  # cover slide: see run_checks
         wc = s.word_count
+        crowded += wc > max_words
         sc = 1.0 if wc <= max_words else max(0.0, 1 - (wc - max_words) / (max_words * 1.5))
         if s.bullet_count > 6:
             sc -= 0.1
@@ -741,7 +772,7 @@ def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[di
     total_chars = ok_chars = 0
     for s in slides:
         for r in s.runs:
-            if r.is_furniture or r.size_pt is None or not _meaningful(r.text):
+            if r.is_furniture or r.size_pt is None or not _meaningful(r.text) or is_label(r.text):
                 continue
             total_chars += len(r.text)
             ok_chars += len(r.text) if r.size_pt >= profile.min_font_pt else 0
@@ -781,7 +812,32 @@ def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[di
                "readability": 0.08, "images": 0.07, "pacing": 0.10}
     total_w = sum(weights[k] for k in criteria)
     overall = sum(criteria[k] * weights[k] for k in criteria) / total_w if total_w else 0
-    return {"overall": _clamp(overall), "criteria": criteria}
+
+    # A plain average lets strong areas hide a weak one, so two stricter rules follow.
+    # Each one that changes the score is reported, so the total never looks at odds with the bars.
+    adjustments = []
+    if per_slide and crowded:
+        # Proportional, so already-low scores are not crushed together at the bottom.
+        cut = overall * 0.22 * crowded / len(per_slide)
+        if cut >= 0.5:
+            overall -= cut
+            adjustments.append({"points": -int(round(cut)),
+                                "reason": f"{crowded} of {len(per_slide)} slides are over the "
+                                          f"{max_words}-word limit"})
+    if criteria:
+        weakest = min(criteria, key=criteria.get)
+        ceiling = criteria[weakest] + 35
+        if overall > ceiling + 0.5:
+            adjustments.append({"points": -int(round(overall - ceiling)),
+                                "reason": f"capped at 35 above your weakest area, "
+                                          f"{CRITERION_LABELS.get(weakest, weakest)} ({criteria[weakest]})"})
+            overall = ceiling
+    return {"overall": _clamp(overall), "criteria": criteria, "adjustments": adjustments}
+
+
+CRITERION_LABELS = {"content_density": "Concise text", "structure": "Structure", "typography": "Font sizes",
+                    "contrast": "Contrast", "design": "Layout", "readability": "Readability",
+                    "images": "Images", "pacing": "Pacing"}
 
 
 # --------------------------------------------------------------------------- top fixes

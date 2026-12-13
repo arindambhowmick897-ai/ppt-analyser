@@ -24,6 +24,7 @@ class Profile:
     slides_per_min: float
     expected_sections: tuple[Section, ...] = field(default_factory=tuple)
     purpose_note: str = ""
+    delivery: str = "present"  # "present": shown on a big screen; "read": read on the viewer's own screen
 
     def to_dict(self) -> dict:
         return {
@@ -33,6 +34,7 @@ class Profile:
             "min_font_pt": self.min_font_pt,
             "slides_per_min": self.slides_per_min,
             "expected_sections": [s.name for s in self.expected_sections],
+            "delivery": self.delivery,
         }
 
 
@@ -41,6 +43,36 @@ def _s(name: str, description: str, *keywords: str) -> Section:
 
 
 PROFILES: dict[str, Profile] = {
+    "meeting": Profile(
+        key="meeting",
+        label="Work meeting / update",
+        max_words_per_slide=45,
+        min_font_pt=20,
+        slides_per_min=0.75,
+        expected_sections=(
+            _s("Purpose & agenda", "Purpose of the meeting, agenda and what we need to decide today", "agenda", "purpose", "objective", "today"),
+            _s("Status & context", "Current status, progress update, background and context", "status", "update", "progress", "context", "background"),
+            _s("Key data", "Key numbers, metrics, KPIs, charts and findings", "metrics", "kpi", "data", "numbers", "findings", "results"),
+            _s("Issues & risks", "Problems, blockers, risks and open questions", "issues", "risks", "blockers", "challenges", "questions"),
+            _s("Decisions & asks", "Recommendation, options, decisions needed and what we are asking for", "recommendation", "decision", "options", "ask", "proposal"),
+            _s("Next steps", "Next steps, action items, owners and timeline", "next steps", "action items", "owners", "timeline"),
+        ),
+    ),
+    "client": Profile(
+        key="client",
+        label="Client / sales pitch",
+        max_words_per_slide=35,
+        min_font_pt=24,
+        slides_per_min=0.75,
+        expected_sections=(
+            _s("Client's challenge", "The client's problem, goals and current situation", "challenge", "problem", "goals", "situation"),
+            _s("Our solution", "Proposed solution, product or service and how it works", "solution", "approach", "how it works", "service", "what we do", "re:\\bwhat [\\w-]+ (?:does|is)\\b"),
+            _s("Benefits", "Benefits, outcomes, return on investment and value", "benefits", "roi", "value", "outcomes", "savings"),
+            _s("Proof", "Case studies, testimonials, clients and results achieved", "case study", "testimonial", "clients", "proof", "results"),
+            _s("Pricing & plan", "Pricing, packages, timeline and implementation plan", "pricing", "cost", "plan", "timeline", "packages"),
+            _s("Next steps", "Next steps, call to action and contact details", "next steps", "contact", "get started", "call to action"),
+        ),
+    ),
     "hackathon": Profile(
         key="hackathon",
         label="Hackathon pitch",
@@ -49,12 +81,12 @@ PROFILES: dict[str, Profile] = {
         slides_per_min=1.0,
         expected_sections=(
             _s("Problem", "The problem or pain point being solved and who has it", "problem", "pain", "challenge"),
-            _s("Solution", "Our solution, product or idea and how it solves the problem", "solution", "idea", "our product", "introducing"),
+            _s("Solution", "Our solution, product or idea and how it solves the problem", "solution", "idea", "our product", "introducing", "our approach", "overview", "meet", "re:\\bwhat [\\w-]+ (?:does|is)\\b"),
             _s("Demo", "Product demo, screenshots, walkthrough or how it works", "demo", "walkthrough", "how it works", "screenshot"),
-            _s("Tech stack & architecture", "Technology stack, system architecture, APIs, models and implementation", "tech stack", "architecture", "built with", "technology", "implementation"),
-            _s("Impact", "Impact, benefits, users helped, metrics or use cases", "impact", "benefit", "use case", "results"),
-            _s("Future scope", "Future scope, roadmap, next steps and planned features", "future", "roadmap", "next steps", "scope"),
-            _s("Team", "Team members, roles and who built it", "team", "about us", "members"),
+            _s("Tech stack & architecture", "Technology stack, system architecture, APIs, models and implementation", "tech stack", "architecture", "built with", "built on", "technology", "implementation", "pipeline", "models", "tools", "stages"),
+            _s("Impact", "Impact, benefits, users helped, metrics or use cases", "impact", "benefit", "use case", "results", "accuracy", "outcome", "who it helps", "re:\\b\\d+(?:\\.\\d+)?\\s?%"),
+            _s("Future scope", "Future scope, roadmap, next steps and planned features", "future", "roadmap", "next steps", "scope", "re:what'?s left", "coming next"),
+            _s("Team", "Team members, roles and who built it", "team", "about us", "members", "who we are"),
         ),
     ),
     "college": Profile(
@@ -81,9 +113,9 @@ PROFILES: dict[str, Profile] = {
             _s("Introduction", "Introduction to the project, motivation and objectives", "introduction", "motivation", "objective"),
             _s("Problem statement", "Problem statement and project scope", "problem statement", "problem", "scope"),
             _s("Literature review", "Literature survey, existing systems and related work", "literature", "survey", "existing system", "related work"),
-            _s("Methodology", "Proposed methodology, system design, block diagram and workflow", "methodology", "proposed", "system design", "block diagram", "workflow"),
-            _s("Implementation", "Implementation details, modules, hardware or software used", "implementation", "modules", "hardware", "software"),
-            _s("Results", "Results, outputs, testing, performance and discussion", "results", "output", "testing", "performance"),
+            _s("Methodology", "Proposed methodology, system design, block diagram and workflow", "methodology", "proposed", "system design", "block diagram", "workflow", "architecture", "approach", "pipeline", "flowchart"),
+            _s("Implementation", "Implementation details, modules, hardware or software used", "implementation", "modules", "hardware", "software", "components", "circuit", "code", "setup", "re:how (?:we|it was) built"),
+            _s("Results", "Results, outputs, testing, performance and discussion", "results", "output", "testing", "performance", "accuracy", "evaluation", "observations"),
             _s("Conclusion & future work", "Conclusion and future enhancements", "conclusion", "future work", "future scope", "enhancement"),
             _s("References", "References and citations", "references", "bibliography", "citations"),
         ),
@@ -96,7 +128,7 @@ PROFILES: dict[str, Profile] = {
         slides_per_min=0.5,
         expected_sections=(
             _s("Problem", "Customer problem and pain point", "problem", "pain"),
-            _s("Solution", "Product or solution and value proposition", "solution", "product", "value proposition"),
+            _s("Solution", "Product or solution and value proposition", "solution", "product", "value proposition", "what we do", "how it works", "re:\\bwhat [\\w-]+ (?:does|is)\\b"),
             _s("Market size", "Market size, TAM SAM SOM and opportunity", "market", "tam", "sam", "som", "opportunity"),
             _s("Business model", "Business model, revenue, pricing and monetization", "business model", "revenue", "pricing", "monetization"),
             _s("Traction", "Traction, users, growth, customers and milestones", "traction", "growth", "customers", "milestones", "users"),
@@ -163,7 +195,15 @@ def parse_rubric(rubric: str, max_criteria: int = 15) -> list[Section]:
     return sections
 
 
-def get_profile(key: str, custom_purpose: str | None = None, rubric: str | None = None) -> Profile:
+# A deck read on a laptop (a submission, handout or emailed deck) is held to reading-distance
+# limits: body text the size of a document, and as many words as a dense but tidy slide carries.
+READ_MAX_WORDS = 100
+READ_MIN_FONT_PT = 12.0
+DELIVERIES = ("present", "read")
+
+
+def get_profile(key: str, custom_purpose: str | None = None, rubric: str | None = None,
+                delivery: str = "present") -> Profile:
     """Resolve a profile; `custom` uses the rubric's criteria as expected sections when given."""
     key = (key or "").strip().lower()
     if key not in PROFILES:
@@ -175,6 +215,13 @@ def get_profile(key: str, custom_purpose: str | None = None, rubric: str | None 
             profile = replace(profile, expected_sections=tuple(criteria))
         if custom_purpose:
             profile = replace(profile, purpose_note=custom_purpose.strip()[:500])
+    delivery = (delivery or "present").strip().lower()
+    if delivery not in DELIVERIES:
+        raise KeyError(f"Unknown delivery '{delivery}'. Choose present or read.")
+    if delivery == "read":
+        profile = replace(profile, delivery="read", label=f"{profile.label} (read on screen)",
+                          max_words_per_slide=max(READ_MAX_WORDS, profile.max_words_per_slide),
+                          min_font_pt=min(READ_MIN_FONT_PT, profile.min_font_pt))
     return profile
 
 

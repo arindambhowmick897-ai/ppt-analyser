@@ -11,16 +11,19 @@ import logging
 import os
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import textstat
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.formparsers import MultiPartParser
 
 from app.analyzer import EMBEDDER, InvalidDeckError, analyze_pptx
 from app.critique import LLM, stream_critique
+from app.links import LinkError, fetch_pptx
 from app.profiles import get_profile, list_profiles
 from app.prompt_builder import build_prompt
 from app.report_pdf import build_pdf
@@ -83,11 +86,12 @@ async def analyze(
     time_limit_min: float | None = Form(None),
     custom_purpose: str | None = Form(None),
     rubric: str | None = Form(None),
+    delivery: str = Form("present"),
 ) -> dict:
     if not (file.filename or "").lower().endswith(".pptx"):
         raise HTTPException(415, "Please upload a .pptx file (PowerPoint 2007 or newer).")
     try:
-        prof = get_profile(profile, custom_purpose=custom_purpose, rubric=rubric)
+        prof = get_profile(profile, custom_purpose=custom_purpose, rubric=rubric, delivery=delivery)
     except KeyError as exc:
         raise HTTPException(422, str(exc.args[0])) from exc
     if rubric and len(rubric) > 5000:
@@ -163,3 +167,30 @@ async def report_pdf(request: Request) -> Response:
     pdf = await run_in_threadpool(build_pdf, report, coaching)
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="presentation-audit.pdf"'})
+
+
+# The web UI. Mounted last so the API routes above take precedence. In production the same files can
+# also be served from a static host; set ALLOWED_ORIGINS for that host.
+@app.post("/fetch-link")
+async def fetch_link(request: Request) -> Response:
+    """Download a deck from a Google Drive / Slides, Dropbox or OneDrive share link, in memory only,
+    and hand the bytes back to the browser so the normal upload flow can continue."""
+    data = await _read_json(request, 8 * 1024)
+    url = data.get("url")
+    if not isinstance(url, str) or len(url) > 2000:
+        raise HTTPException(422, "Send {\"url\": \"<share link>\"}.")
+    try:
+        deck, name = await fetch_pptx(url, MAX_UPLOAD_BYTES)
+    except LinkError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:  # network trouble: never echo internals
+        log.warning("fetch-link failed: %s", type(exc).__name__)
+        raise HTTPException(502, "Couldn't download from that link. Check it's shared publicly and try again.") from exc
+    log.info("fetched deck from link: bytes=%s", len(deck))
+    return Response(deck, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    headers={"X-Filename": name.encode("ascii", "replace").decode(), "Cache-Control": "no-store"})
+
+
+WEB_DIR = Path(os.environ.get("WEB_DIR", Path(__file__).resolve().parent.parent / "web"))
+if WEB_DIR.is_dir() and os.environ.get("SERVE_WEB", "1") == "1":
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

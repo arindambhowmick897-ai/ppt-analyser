@@ -43,7 +43,15 @@ uv run uvicorn app.main:app --reload
 
 `download_models.py` fetches all-MiniLM-L6-v2 (~90 MB) and the Qwen GGUF (~1 GB); pass `--skip-llm` to skip the GGUF.
 
-Open http://127.0.0.1:8000/docs to try `POST /analyze`.
+Open http://127.0.0.1:8000 for the website, or http://127.0.0.1:8000/docs for the API.
+
+The website lives in `web/`: plain HTML, CSS and JavaScript with no build step, served by the same
+FastAPI app. The audit appears as soon as it is ready; the AI coaching then streams in below it.
+
+## Deploy
+
+See [docs/DEPLOY.md](docs/DEPLOY.md): GitHub Actions builds the image, pushes it to ghcr.io and
+updates an Azure Container App that scales to zero.
 
 ## Tests
 
@@ -77,3 +85,4 @@ uv run pytest
 | `SOFFICE_PATH` | auto-detected | LibreOffice executable |
 | `RENDER_TMPDIR` | `/dev/shm` if available | Scratch folder for the few-second conversion |
 | `MAX_VISUAL_SLIDES` | `60` | Slides rendered and checked visually |
+| `SERVE_WEB` | `1` | Set to `0` to serve only the API (when the site is hosted elsewhere) |

@@ -33,6 +33,7 @@ SYSTEM_PROMPT = (
 )
 
 AUDIENCE = {
+    "meeting": "your colleagues and decision-makers", "client": "the client",
     "hackathon": "hackathon judges", "college": "your professor and classmates", "viva": "the examiners",
     "investor": "investors", "research": "researchers and reviewers", "custom": "your audience",
 }
