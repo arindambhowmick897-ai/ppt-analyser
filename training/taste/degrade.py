@@ -14,10 +14,14 @@ Degradations (edited in the .pptx, then rendered, so they look like real authori
     stretched_image  a picture's aspect ratio distorted (x1.6 wide or x0.55 tall)
     low_contrast     all text recoloured to nearly the background's brightness
 
-    uv run python -m training.taste.degrade DECKS_DIR OUT_DIR [--rounds 2] [--workers 4]
+    uv run python -m training.taste.degrade DECKS_DIR OUT_DIR [--rounds 2] [--workers 4] [--mirror DIR]
 
 Writes OUT_DIR/img/<deck_id>/orig/s001.png, OUT_DIR/img/<deck_id>/r1/s001.png, ... and
 OUT_DIR/pairs.csv with columns: pair_id, deck_id, slide, original, degraded, better, degradation.
+
+Resumable: each finished deck gets OUT_DIR/img/<deck_id>/rows.json, and a rerun skips it. With --mirror
+(e.g. a Google Drive folder) every finished deck is also copied there at once, and a rerun on a fresh
+machine copies finished decks back from the mirror instead of rendering them again.
 """
 
 from __future__ import annotations
@@ -26,11 +30,13 @@ import argparse
 import csv
 import hashlib
 import io
+import json
 import logging
 import random
+import shutil
 import sys
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
@@ -259,6 +265,7 @@ def process_deck(path: Path, out: Path, rounds: int = 2, kinds: list[str] | None
     originals = render_deck(data, width, max_slides)
     originals = {n: im for n, im in originals.items() if np.asarray(im.convert("L")).std() > 3}  # skip blank slides
     if not originals:
+        save_done(out, did, [])
         return []
     base = out / "img" / did
     (base / "orig").mkdir(parents=True, exist_ok=True)
@@ -288,6 +295,79 @@ def process_deck(path: Path, out: Path, rounds: int = 2, kinds: list[str] | None
                 "original": f"img/{did}/orig/s{n:03d}.png", "degraded": rel_d,
                 "better": "original", "degradation": kind,
             })
+    save_done(out, did, rows)
+    return rows
+
+
+# --------------------------------------------------------------------------- resume
+
+
+DONE = "rows.json"
+
+
+def save_done(out: Path, did: str, rows: list[dict]) -> None:
+    """Mark a deck finished; written last (via a temp file), so its presence means the images are complete."""
+    base = out / "img" / did
+    base.mkdir(parents=True, exist_ok=True)
+    tmp = base / (DONE + ".tmp")
+    tmp.write_text(json.dumps(rows), encoding="utf-8")
+    tmp.replace(base / DONE)
+
+
+def load_done(out: Path, did: str, mirror: Path | None = None) -> list[dict] | None:
+    """Rows of a finished deck, copying it back from the mirror if only the mirror has it; else None."""
+    f = out / "img" / did / DONE
+    if not f.exists() and mirror is not None and (mirror / "img" / did / DONE).exists():
+        shutil.copytree(mirror / "img" / did, out / "img" / did, dirs_exist_ok=True)
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+
+
+def mirror_deck(out: Path, did: str, mirror: Path) -> None:
+    """Copy a finished deck to the mirror; the rows.json marker goes last."""
+    src, dst = out / "img" / did, mirror / "img" / did
+    dst.mkdir(parents=True, exist_ok=True)
+    for f in sorted(src.rglob("*")):
+        if f.is_file() and f.name != DONE:
+            (dst / f.relative_to(src)).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dst / f.relative_to(src))
+    shutil.copyfile(src / DONE, dst / (DONE + ".tmp"))
+    (dst / (DONE + ".tmp")).replace(dst / DONE)
+
+
+def rebuild_done(path: Path, out: Path, rounds: int = 2, kinds: list[str] | None = None, seed: int = 0) -> list[dict]:
+    """Recreate rows.json for a deck whose images were rendered by a run that died before writing pairs.csv.
+
+    Replays the same seeded degradation plan without rendering anything: the slides with an orig/ image are
+    the non-blank originals, and a degraded pair exists exactly where its rN/ image was saved. Only call this
+    for decks the earlier run reported as finished.
+    """
+    kinds = kinds or DEGRADATIONS
+    data = path.read_bytes()
+    did = deck_id(path)
+    rng = random.Random(f"{seed}-{did}")
+    base = out / "img" / did
+    originals = {int(f.stem[1:]) for f in (base / "orig").glob("s*.png")} if (base / "orig").exists() else set()
+    if not originals:
+        save_done(out, did, [])
+        return []
+    luma = {n: mean_luma(Image.open(base / "orig" / f"s{n:03d}.png")) for n in originals}
+    prs = Presentation(io.BytesIO(data))
+    used: Counter = Counter()
+    rows = []
+    for r in range(1, rounds + 1):
+        plan = {n: k for n, k in plan_round(prs, rng, used, kinds).items() if n in originals}
+        if not plan:
+            break
+        _, done = degrade_deck(data, plan, luma, seed=rng.randrange(1 << 30))
+        for n, kind in sorted(done.items()):
+            rel_d = f"img/{did}/r{r}/s{n:03d}.png"
+            if (out / rel_d).exists():
+                rows.append({
+                    "pair_id": f"{did}-r{r}-s{n:03d}", "deck_id": did, "slide": n,
+                    "original": f"img/{did}/orig/s{n:03d}.png", "degraded": rel_d,
+                    "better": "original", "degradation": kind,
+                })
+    save_done(out, did, rows)
     return rows
 
 
@@ -316,26 +396,57 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-slides", type=int, default=30)
     ap.add_argument("--workers", type=int, default=1, help="parallel LibreOffice processes")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mirror", type=Path, help="also save every finished deck here (e.g. Google Drive)")
+    ap.add_argument("--rebuild", nargs="+", metavar="DECK",
+                    help="only recreate rows.json for these already-rendered deck files (see rebuild_done)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     decks = sorted(p for p in args.decks.rglob("*.pptx") if not p.name.startswith("~$"))
     args.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(p, args.out, args.rounds, args.kinds, args.width, args.max_slides, args.seed) for p in decks]
+    if args.rebuild:
+        wanted = set(args.rebuild)
+        for p in decks:
+            if p.name in wanted:
+                r = rebuild_done(p, args.out, args.rounds, args.kinds, args.seed)
+                if args.mirror:
+                    mirror_deck(args.out, deck_id(p), args.mirror)
+                log.info("rebuilt %s: %d pairs", p.name, len(r))
+        return 0
+
     rows: list[dict] = []
+    todo = []
+    for p in decks:
+        done = load_done(args.out, deck_id(p), args.mirror)
+        if done is None:
+            todo.append(p)
+        else:
+            rows += done
+    if len(todo) < len(decks):
+        log.info("%d decks already finished (%d pairs), %d to render", len(decks) - len(todo), len(rows), len(todo))
+
+    def finished(i: int, p: Path, r: list[dict], err: str | None) -> None:
+        nonlocal rows
+        rows += r
+        if args.mirror and not err:
+            mirror_deck(args.out, deck_id(p), args.mirror)
+        log.info("[%d/%d] %s: %s", i, len(todo), p.name, f"skip ({err})" if err else f"{len(r)} pairs")
+
+    jobs = {p: (p, args.out, args.rounds, args.kinds, args.width, args.max_slides, args.seed) for p in todo}
     if args.workers > 1:
         # app.visual.render_pdf keeps one LibreOffice profile per process, so workers never collide.
         with ProcessPoolExecutor(args.workers) as ex:
-            results = ex.map(_safe_process, jobs)
-            for i, (name, r, err) in enumerate(results, 1):
-                rows += r
-                log.info("[%d/%d] %s: %s", i, len(jobs), name, f"skip ({err})" if err else f"{len(r)} pairs")
+            futs = {ex.submit(_safe_process, job): p for p, job in jobs.items()}
+            for i, fut in enumerate(as_completed(futs), 1):
+                _, r, err = fut.result()
+                finished(i, futs[fut], r, err)
     else:
-        for i, job in enumerate(jobs, 1):
-            name, r, err = _safe_process(job)
-            rows += r
-            log.info("[%d/%d] %s: %s", i, len(jobs), name, f"skip ({err})" if err else f"{len(r)} pairs")
+        for i, (p, job) in enumerate(jobs.items(), 1):
+            _, r, err = _safe_process(job)
+            finished(i, p, r, err)
     write_pairs(rows, args.out / "pairs.csv")
+    if args.mirror:
+        write_pairs(rows, args.mirror / "pairs.csv")
     log.info("%d pairs (%s) -> %s", len(rows), dict(Counter(r["degradation"] for r in rows)), args.out / "pairs.csv")
     return 0 if rows else 1
 

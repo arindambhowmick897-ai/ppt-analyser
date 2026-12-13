@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import io
+import json
 import time
 
 import numpy as np
@@ -149,6 +150,57 @@ def smoke_model(tmp_path_factory):
     info = check(onnx_path, root / "run" / "heads.pt")
     assert info["abs_diff_vs_torch"] < 0.05
     return onnx_path, pairs_dir, rows
+
+
+def _sorted(rows):
+    return sorted((r["pair_id"], r["degraded"], r["degradation"]) for r in rows)
+
+
+def test_finished_decks_are_saved_and_never_rendered_twice(smoke_model, tmp_path, monkeypatch):
+    import csv
+    import shutil
+
+    _, pairs_dir, rows = smoke_model
+    decks = pairs_dir.parent / "decks"
+    work = tmp_path / "work"
+    shutil.copytree(pairs_dir, work)
+
+    def no_render(*a, **k):
+        raise AssertionError("a finished deck was rendered again")
+
+    monkeypatch.setattr(degrade, "render_deck", no_render)
+
+    # Rerun on the same machine: every deck has rows.json, so nothing renders and the pairs are identical.
+    assert degrade.main([str(decks), str(work)]) == 0
+    again = list(csv.DictReader(open(work / "pairs.csv", encoding="utf-8")))
+    assert _sorted(again) == _sorted(rows)
+
+    # Fresh machine: an empty work dir is filled from the mirror (e.g. Google Drive) instead of rendering.
+    fresh = tmp_path / "fresh"
+    assert degrade.main([str(decks), str(fresh), "--mirror", str(work)]) == 0
+    restored = list(csv.DictReader(open(fresh / "pairs.csv", encoding="utf-8")))
+    assert _sorted(restored) == _sorted(rows)
+    assert all((fresh / r["degraded"]).exists() and (fresh / r["original"]).exists() for r in restored)
+
+
+def test_rebuild_recovers_rows_of_an_interrupted_run(smoke_model, tmp_path, monkeypatch):
+    import shutil
+
+    _, pairs_dir, rows = smoke_model
+    decks = pairs_dir.parent / "decks"
+    work = tmp_path / "work"
+    shutil.copytree(pairs_dir, work)
+    for f in work.glob("img/*/rows.json"):  # what a run that died before pairs.csv leaves behind
+        f.unlink()
+    (work / "pairs.csv").unlink()
+    monkeypatch.setattr(degrade, "render_deck", lambda *a, **k: (_ for _ in ()).throw(AssertionError("rendered")))
+
+    mirror = tmp_path / "drive"
+    names = [p.name for p in sorted(decks.glob("*.pptx"))]
+    assert degrade.main([str(decks), str(work), "--rebuild", *names, "--mirror", str(mirror)]) == 0
+    rebuilt = [r for f in sorted(work.glob("img/*/rows.json")) for r in json.loads(f.read_text(encoding="utf-8"))]
+    assert _sorted(rebuilt) == _sorted(rows)
+    assert len(list(mirror.glob("img/*/rows.json"))) == len(names)
 
 
 def test_app_loads_exported_model(smoke_model, monkeypatch):
