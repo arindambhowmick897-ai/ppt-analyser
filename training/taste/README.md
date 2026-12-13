@@ -31,10 +31,14 @@ Degradations: `small_text`, `misaligned`, `palette_clash`, `clutter`, `stretched
 
 ## Train on Google Colab (Pro)
 
-1. **GitHub token.** The repo is private, so Colab needs a read-only token to clone it. On GitHub, create a fine-grained
-   personal access token with *Contents: read* on `ppt-analyzer` only. In Colab, click the key icon (Secrets),
-   add `GITHUB_TOKEN`, and allow notebook access. The token never appears in the notebook.
-2. Open `training/taste/train_head.ipynb` in Colab (File → Open notebook → GitHub, or upload it).
+1. **Get the code to Colab**, in one of two ways:
+   - *No GitHub needed:* make a zip with
+     `git archive --format=zip -o ppt-analyzer-code.zip HEAD` and upload it to `MyDrive/ppt-taste/` in Google Drive.
+     The notebook unzips it.
+   - *From GitHub (private repo):* create a fine-grained personal access token with *Contents: read* on
+     `ppt-analyzer` only. In Colab, click the key icon (Secrets), add `GITHUB_TOKEN`, and allow notebook access.
+     The token never appears in the notebook. The zip is used first if both are present.
+2. Open `training/taste/train_head.ipynb` in Colab (File → Upload notebook).
    Choose **Runtime → Change runtime type → GPU** (an L4 is plenty; a T4 works). A *High-RAM* runtime gives more CPUs
    for rendering.
 3. Set `N_DECKS`, `ROUNDS`, `ENCODER` and `EPOCHS` in the first cell, then **Run all**. The notebook then:
