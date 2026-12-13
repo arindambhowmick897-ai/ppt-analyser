@@ -4,9 +4,9 @@ Upload a `.pptx`, pick what the deck is for, and get an objective content and de
 ready-to-paste prompt for your favourite AI assistant. Everything runs on self-hosted open-weight
 models. Uploaded files are processed in memory and never stored.
 
-> Status: **Phase 1** (backend API). Visual analysis, AI coaching and the web UI are coming next.
+> Status: **Phase 2** (backend API with visual analysis, AI coaching and PDF export). The web UI is next.
 
-## What it checks (Phase 1)
+## What it checks
 
 | Area | Checks |
 | --- | --- |
@@ -16,16 +16,32 @@ models. Uploaded files are processed in memory and never stored.
 | Readability | Flesch reading ease (`textstat`) |
 | Images | Blurry/low-DPI images at displayed size, stretched aspect ratios |
 | Pacing | Slide count vs. time limit for the chosen purpose |
+| Contrast | WCAG text-to-background contrast per text span, measured on the rendered slide |
+| Design | Colour palette (k-means), clutter/whitespace, visual balance, near-miss alignment, title position and size consistency, title-vs-body hierarchy, elements or text off the slide |
+
+Flagged areas are drawn as numbered **red boxes** on slide thumbnails. A self-hosted
+**Qwen2.5-1.5B-Instruct** (4-bit GGUF, `llama.cpp` on CPU) streams coaching text built from the
+audit facts, with an automatic fallback to the rule-based top 5 fixes. The full audit downloads as a PDF.
+
+### How rendering stays private
+
+LibreOffice can only convert files, so for the few seconds of conversion the deck is written to a
+private temporary folder (RAM-backed `/dev/shm` in the container) and deleted immediately, even on errors.
 
 Purposes: `hackathon`, `college`, `viva`, `investor`, `research`, `custom` (free text or a pasted grading rubric).
 
 ## Run locally (Windows, PowerShell)
+
+Install [LibreOffice](https://www.libreoffice.org/) for slide rendering (optional: without it the
+audit skips rendered checks and thumbnails). Then:
 
 ```powershell
 uv sync
 uv run python scripts/download_models.py
 uv run uvicorn app.main:app --reload
 ```
+
+`download_models.py` fetches all-MiniLM-L6-v2 (~90 MB) and the Qwen GGUF (~1 GB); pass `--skip-llm` to skip the GGUF.
 
 Open http://127.0.0.1:8000/docs to try `POST /analyze`.
 
@@ -40,7 +56,12 @@ uv run pytest
 - `GET /health`: liveness and whether the embedder is loaded
 - `GET /profiles`: available purposes and their thresholds
 - `POST /analyze` (multipart): `file` (.pptx, max 50 MB), `profile`, optional `time_limit_min`, `custom_purpose`, `rubric`.
-  Returns scores, section coverage, slide-by-slide flags (with normalized bounding boxes), top 5 fixes and `ai_prompt`.
+  Returns scores, section coverage, slide-by-slide flags (with normalized bounding boxes and red-box `marker`
+  numbers), red-boxed `thumbnail` data URLs, palette, top 5 fixes and `ai_prompt`.
+- `POST /critique` (JSON: `{"report": ...}`): streams AI coaching as Server-Sent Events
+  (`token` events, then `done` with `source` = `qwen` or `rules`).
+- `POST /report.pdf` (JSON: `{"report": ..., "coaching": "..."}`): returns the PDF report.
+  The server stays stateless: the browser sends back the report it already has.
 
 ## Configuration
 
@@ -50,3 +71,9 @@ uv run pytest
 | `MAX_UPLOAD_MB` | `50` | Upload size limit |
 | `EMBEDDER_PATH` | `models/all-MiniLM-L6-v2` | Local sentence-transformers model |
 | `DISABLE_EMBEDDER` | unset | Set to `1` to use keyword matching only |
+| `LLM_PATH` | `models/qwen2.5-1.5b-instruct-q4_k_m.gguf` | GGUF model for coaching |
+| `DISABLE_LLM` | unset | Set to `1` to always use rule-based coaching |
+| `LLM_THREADS` | CPU count (max 8) | llama.cpp threads |
+| `SOFFICE_PATH` | auto-detected | LibreOffice executable |
+| `RENDER_TMPDIR` | `/dev/shm` if available | Scratch folder for the few-second conversion |
+| `MAX_VISUAL_SLIDES` | `60` | Slides rendered and checked visually |

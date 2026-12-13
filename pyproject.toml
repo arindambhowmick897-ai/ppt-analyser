@@ -15,6 +15,12 @@ dependencies = [
     "sentence-transformers>=3.3",
     # CPU-only torch (see [tool.uv.sources]) keeps the env and Docker image small.
     "torch>=2.5",
+    # Phase 2: rendering, visual checks, PDF export, self-hosted LLM critique.
+    "pymupdf>=1.25,<2",
+    "numpy>=1.26",
+    # Prebuilt CPU wheel only (see [tool.uv]): no Visual Studio / compiler needed.
+    "llama-cpp-python==0.3.19",
+    "huggingface-hub>=0.26",
 ]
 
 [dependency-groups]
@@ -25,13 +31,20 @@ dev = [
 
 [tool.uv]
 package = false
+no-build-package = ["llama-cpp-python"]
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]
+llama-cpp-python = [{ index = "llama-cpp-cpu" }]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "llama-cpp-cpu"
+url = "https://abetlen.github.io/llama-cpp-python/whl/cpu"
 explicit = true
 
 [tool.pytest.ini_options]

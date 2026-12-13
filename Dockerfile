@@ -4,21 +4,31 @@ FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /bin/
 
+# LibreOffice (headless Impress only) renders slides; metric-compatible fonts keep layouts faithful
+# (Carlito = Calibri, Caladea = Cambria, Liberation = Arial/Times/Courier). libgomp1 is for llama.cpp.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      libreoffice-impress-nogui \
+      fonts-dejavu-core fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea \
+      libgomp1 \
+ && rm -rf /var/lib/apt/lists/*
+
 ENV PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     MODELS_DIR=/app/models \
-    EMBEDDER_PATH=/app/models/all-MiniLM-L6-v2
+    EMBEDDER_PATH=/app/models/all-MiniLM-L6-v2 \
+    LLM_PATH=/app/models/qwen2.5-1.5b-instruct-q4_k_m.gguf
 
 WORKDIR /app
 
-# 1) Dependencies (cached layer; CPU-only torch via pyproject's pytorch-cpu index).
+# 1) Dependencies (cached layer; CPU-only torch and prebuilt CPU llama.cpp wheel via pyproject indexes).
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-# 2) Bake the open-weight models into the image.
+# 2) Bake the open-weight models into the image (embedder + Qwen2.5-1.5B-Instruct Q4_K_M GGUF).
 COPY scripts ./scripts
-RUN uv run --no-sync python scripts/download_models.py
+RUN uv run --no-sync python scripts/download_models.py && rm -rf /app/models/.cache
 
 # 3) App code.
 COPY app ./app

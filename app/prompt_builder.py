@@ -66,6 +66,10 @@ def build_prompt(report: dict, custom_rubric: str | None = None) -> str:
     fonts = deck.get("fonts_used") or []
     if len(fonts) > 2:
         add(f"- Fonts currently in use ({', '.join(fonts)}): consolidate them.")
+    palette = (report.get("visual") or {}).get("palette") or []
+    if palette:
+        add("- Current dominant colours: " + ", ".join(c["hex"] for c in palette[:6])
+            + ". Keep one primary, one or two accents and neutrals; ensure WCAG contrast (4.5:1 body, 3:1 large text).")
     for f in deck_flags:
         if f["code"] not in {"MISSING_SECTION"}:
             add(f"- {f['message']} → {f['fix']}")

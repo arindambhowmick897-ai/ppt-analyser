@@ -72,6 +72,7 @@ class TextRunInfo:
     is_title: bool
     is_furniture: bool
     bbox: list[float] | None
+    bold: bool = False
 
 
 @dataclass
@@ -81,6 +82,14 @@ class ImageInfo:
     effective_dpi: float | None
     distortion: float | None  # 0.0 = native aspect ratio
     bbox: list[float] | None
+
+
+@dataclass
+class ShapeGeom:
+    # Normalized [x, y, w, h]; NOT clipped, so values outside 0..1 mean "off the slide".
+    bbox: list[float]
+    kind: str  # title | text | picture | chart | table | group | other
+    is_furniture: bool
 
 
 @dataclass
@@ -95,6 +104,8 @@ class SlideData:
     table_count: int = 0
     has_notes: bool = False
     largest_text_bbox: list[float] | None = None
+    shapes: list[ShapeGeom] = field(default_factory=list)
+    title_bbox: list[float] | None = None
 
     @property
     def body_text(self) -> str:
@@ -269,6 +280,118 @@ def _image_info(shape, bbox) -> ImageInfo | None:
     return ImageInfo(px_w, px_h, round(dpi, 1) if dpi else None, round(distortion, 3), bbox)
 
 
+_PUA_RE = re.compile("[\ue000-\uf8ff]")
+
+
+def _clean(text: str) -> str:
+    """Drop symbol-font bullet glyphs (private-use code points) and collapse runs of spaces."""
+    return " ".join(_PUA_RE.sub("", text).split())
+
+
+def _is_manual_footer(shape, ph_type, bbox) -> bool:
+    """A plain text box in the bottom strip (e.g. 'Dept. of ECE | Project name | 6/14') acts as a footer."""
+    if ph_type is not None or not bbox or not getattr(shape, "has_text_frame", False) or not shape.has_text_frame:
+        return False
+    return bbox[1] >= 0.86 and bbox[3] <= 0.1 and len(WORD_RE.findall(shape.text_frame.text)) <= 25
+
+
+def _collect_geometry(slide, sd: SlideData, slide_w: int, slide_h: int) -> None:
+    """Top-level shape boxes for layout checks (alignment, title position, off-slide)."""
+    for shape in slide.shapes:
+        bbox = _norm_bbox(shape, slide_w, slide_h)
+        if not bbox:
+            continue
+        ph = _ph_type(shape)
+        has_text = bool(shape.has_text_frame and shape.text_frame.text.strip())
+        if ph in TITLE_TYPES:
+            if not has_text:
+                continue  # empty title placeholders are invisible in the slide show
+            kind = "title"
+            if sd.title_bbox is None:
+                sd.title_bbox = bbox
+        elif isinstance(shape, (Picture, PlaceholderPicture)):
+            kind = "picture"
+        elif getattr(shape, "has_chart", False) and shape.has_chart:
+            kind = "chart"
+        elif getattr(shape, "has_table", False) and shape.has_table:
+            kind = "table"
+        elif shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            kind = "group"
+        elif has_text:
+            kind = "text"
+        elif ph is not None:
+            continue  # unfilled placeholder ("Click to add text"): not rendered
+        else:
+            kind = "other"
+        sd.shapes.append(ShapeGeom(bbox, kind, ph in FURNITURE_TYPES or _is_manual_footer(shape, ph, bbox)))
+
+
+def _infer_title(sd: SlideData, text_shapes: list[tuple], is_cover: bool = False) -> None:
+    """Find a title when the slide has no title placeholder (Canva, Google Slides, blank layouts):
+    1. a short text box whose font is clearly the largest (near the top; anywhere on the cover),
+    2. the only, short, text on the slide ("Thank you"), or
+    3. a heading written as the first line of the top text box ("ABSTRACT :-", "2. Install Pi-hole:")."""
+    def max_size(first: int, last: int) -> float:
+        return max((r.size_pt or 0) for r in sd.runs[first:last]) if last > first else 0
+
+    max_y, max_lines, max_words = (1.0, 3, 20) if is_cover else (0.3, 2, 15)
+    best = None
+    for i, (bbox, lines, first, last, is_table, _) in enumerate(text_shapes):
+        if is_table or not bbox or bbox[1] > max_y or len(lines) > max_lines or len(WORD_RE.findall(" ".join(lines))) > max_words:
+            continue
+        size = max_size(first, last)
+        if best is None or size > best[1] or (size == best[1] and bbox[1] < text_shapes[best[0]][0][1]):
+            best = (i, size)
+    if best and best[1]:
+        i, size = best
+        others = [max_size(f, l) for j, (_, _, f, l, _, _) in enumerate(text_shapes) if j != i]
+        if not others or size >= 1.15 * max(others):
+            bbox, lines, first, last, _, _ = text_shapes.pop(i)
+            _set_title(sd, " ".join(lines), lines, bbox, sd.runs[first:last])
+            return
+
+    # 2) A slide whose only text is one short line ("Thank you", section dividers): that line is the title.
+    if len(text_shapes) == 1 and not text_shapes[0][4] and len(WORD_RE.findall(" ".join(text_shapes[0][1]))) <= 6:
+        bbox, lines, first, last, _, _ = text_shapes.pop(0)
+        _set_title(sd, " ".join(lines), lines, bbox, sd.runs[first:last])
+        return
+
+    # 3) Heading line inside the topmost text box.
+    cands = [(i, t) for i, t in enumerate(text_shapes) if t[0] and not t[4] and t[0][1] <= 0.3 and len(t[1]) >= 2]
+    if not cands:
+        return
+    i, (bbox, lines, first, last, _, ranges) = min(cands, key=lambda c: c[1][0][1])
+    head = lines[0].strip()
+    if not 1 <= len(WORD_RE.findall(head)) <= 8:
+        return
+    hf, hl = ranges[0]
+    head_runs, rest_runs = sd.runs[hf:hl], sd.runs[hl:last]
+    head_size = max((r.size_pt or 0) for r in head_runs) if head_runs else 0
+    rest_size = max((r.size_pt or 0) for r in rest_runs) if rest_runs else 0
+    looks_heading = (
+        head.endswith((":", ":-", "-", "\u2013"))
+        or (head.isupper() and len(head) > 3)
+        or (head_runs and all(r.bold for r in head_runs) and not all(r.bold for r in rest_runs))
+        or (rest_size and head_size >= 1.1 * rest_size)
+    )
+    if not looks_heading:
+        return
+    _set_title(sd, re.sub(r"[\s:\-\u2013]+$", "", head), [head], bbox, head_runs)
+    text_shapes[i] = (bbox, lines[1:], hl, last, False, ranges[1:])
+
+
+def _set_title(sd: SlideData, title: str, lines: list[str], bbox, runs: list) -> None:
+    sd.title = title[:200]
+    sd.title_text_lines = lines
+    sd.title_bbox = bbox
+    for r in runs:
+        r.is_title = True
+    for g in sd.shapes:
+        if g.bbox == bbox and g.kind == "text":
+            g.kind = "title"
+            break
+
+
 def extract_deck(data: bytes) -> DeckData:
     _validate_zip(data)
     try:
@@ -289,12 +412,13 @@ def extract_deck(data: bytes) -> DeckData:
             hidden += 1
             continue
         sd = SlideData(index=idx, title=None)
-        largest_area = 0.0
+        _collect_geometry(slide, sd, slide_w, slide_h)
+        text_shapes: list[tuple] = []  # (bbox, lines, first_run, last_run, is_table, line_run_ranges)
         for shape, group in _iter_shapes(slide.shapes):
             bbox = _norm_bbox(group or shape, slide_w, slide_h)
             ph_type = _ph_type(shape)
             is_title = ph_type in TITLE_TYPES
-            is_furniture = ph_type in FURNITURE_TYPES
+            is_furniture = ph_type in FURNITURE_TYPES or (group is None and _is_manual_footer(shape, ph_type, bbox))
 
             if isinstance(shape, (Picture, PlaceholderPicture)):
                 info = _image_info(shape, bbox)
@@ -313,30 +437,43 @@ def extract_deck(data: bytes) -> DeckData:
                 frames = [shape.text_frame]
 
             shape_lines: list[str] = []
+            line_ranges: list[tuple[int, int]] = []
+            first_run = len(sd.runs)
             for tf in frames:
                 for para in tf.paragraphs:
-                    text = "".join(r.text for r in para.runs).strip() or para.text.strip()
+                    text = _clean("".join(r.text for r in para.runs)) or _clean(para.text)
                     if not text:
                         continue
                     shape_lines.append(text)
+                    line_start = len(sd.runs)
                     runs = para.runs or [None]
                     for run in runs:
-                        run_text = (run.text if run is not None else text).strip()
+                        run_text = _clean(run.text) if run is not None else text
                         if not run_text:
                             continue
                         size = sizes.resolve(shape, para, run, slide, ph_type)
                         name = (run.font.name if run is not None else None) or para.font.name
-                        sd.runs.append(TextRunInfo(run_text, size, name, is_title, is_furniture, bbox))
+                        bold = bool((run.font.bold if run is not None else None) or para.font.bold)
+                        sd.runs.append(TextRunInfo(run_text, size, name, is_title, is_furniture, bbox, bold))
+                    line_ranges.append((line_start, len(sd.runs)))
             if not shape_lines or is_furniture:
                 continue
             if is_title and sd.title is None:
                 sd.title = " ".join(shape_lines)[:200]
                 sd.title_text_lines = shape_lines
             else:
-                sd.body_paragraphs.extend(shape_lines)
-                if bbox and bbox[2] * bbox[3] > largest_area:
-                    largest_area = bbox[2] * bbox[3]
-                    sd.largest_text_bbox = bbox
+                is_table = bool(getattr(shape, "has_table", False) and shape.has_table)
+                text_shapes.append((bbox, shape_lines, first_run, len(sd.runs), is_table, line_ranges))
+        if sd.title is None:
+            _infer_title(sd, text_shapes, is_cover=(idx == 1))
+        for _, lines, *_ in text_shapes:
+            sd.body_paragraphs.extend(lines)
+        # Box for slide-wide text flags (too many words/bullets): all body text, not just one box.
+        boxes = [b for b, *_ in text_shapes if b]
+        if boxes:
+            x0, y0 = max(0.0, min(b[0] for b in boxes)), max(0.0, min(b[1] for b in boxes))
+            x1, y1 = min(1.0, max(b[0] + b[2] for b in boxes)), min(1.0, max(b[1] + b[3] for b in boxes))
+            sd.largest_text_bbox = [round(x0, 4), round(y0, 4), round(x1 - x0, 4), round(y1 - y0, 4)]
         try:
             sd.has_notes = slide.has_notes_slide and bool(slide.notes_slide.notes_text_frame.text.strip())
         except Exception:
@@ -457,6 +594,11 @@ def _slides_str(nums: list[int], limit: int = 8) -> str:
     return shown + (f" (+{len(nums) - limit} more)" if len(nums) > limit else "")
 
 
+def _meaningful(text: str) -> bool:
+    """Ignore runs like '.' or '|' that are too short to judge as text."""
+    return sum(ch.isalnum() for ch in text) >= 2
+
+
 def run_checks(deck: DeckData, profile: Profile, time_limit_min: float | None) -> tuple[list[Flag], dict]:
     flags: list[Flag] = []
     stats: dict = {}
@@ -468,7 +610,9 @@ def run_checks(deck: DeckData, profile: Profile, time_limit_min: float | None) -
         if s.is_empty:
             flags.append(Flag("EMPTY_SLIDE", "medium", "Slide has no text or visuals.", "Remove it or add the content it is meant to carry.", n))
             continue
-        if wc > max_words:
+        # The cover conventionally lists the team, guide and college: skip density checks there.
+        is_cover = n == 1
+        if wc > max_words and not is_cover:
             sev = "high" if wc > 2 * max_words else "medium"
             flags.append(Flag(
                 "TOO_MANY_WORDS", sev,
@@ -476,13 +620,13 @@ def run_checks(deck: DeckData, profile: Profile, time_limit_min: float | None) -
                 f"Cut to {max_words} words or fewer: keep keywords, move detail to speaker notes or split the slide.",
                 n, s.largest_text_bbox,
             ))
-        if s.bullet_count > 6:
+        if s.bullet_count > 6 and not is_cover:
             flags.append(Flag(
                 "TOO_MANY_BULLETS", "medium", f"{s.bullet_count} text lines/bullets on one slide.",
                 "Keep 3-6 bullets; group related points or split into two slides.", n, s.largest_text_bbox,
             ))
         long_paras = [p for p in s.body_paragraphs if len(WORD_RE.findall(p)) > 25]
-        if long_paras:
+        if long_paras and not is_cover:
             flags.append(Flag(
                 "LONG_SENTENCE", "low", f"{len(long_paras)} bullet(s) longer than 25 words.",
                 "Rewrite as short phrases (under 12 words each).", n, s.largest_text_bbox,
@@ -490,7 +634,7 @@ def run_checks(deck: DeckData, profile: Profile, time_limit_min: float | None) -
         if not s.title and n != 1:
             flags.append(Flag("MISSING_TITLE", "low", "No slide title.", "Add a short, specific title that states the slide's point.", n))
 
-        small = [r for r in s.runs if r.size_pt is not None and not r.is_furniture and r.size_pt < min_font]
+        small = [r for r in s.runs if r.size_pt is not None and not r.is_furniture and _meaningful(r.text) and r.size_pt < min_font]
         if small:
             smallest = min(small, key=lambda r: r.size_pt)
             sev = "high" if smallest.size_pt < min_font - 6 else "medium"
@@ -575,7 +719,8 @@ def _clamp(x: float) -> int:
     return int(round(max(0.0, min(100.0, x))))
 
 
-def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[dict], stats: dict, time_limit_min: float | None) -> dict:
+def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[dict], stats: dict,
+          time_limit_min: float | None, visual_criteria: dict[str, int] | None = None) -> dict:
     slides = [s for s in deck.slides if not s.is_empty] or deck.slides
     max_words = profile.max_words_per_slide
     criteria: dict[str, int] = {}
@@ -583,6 +728,8 @@ def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[di
     # Content density: per-slide word overage, plus bullet/sentence penalties.
     per_slide = []
     for s in slides:
+        if s.index == 1 and len(slides) > 1:
+            continue  # cover slide: see run_checks
         wc = s.word_count
         sc = 1.0 if wc <= max_words else max(0.0, 1 - (wc - max_words) / (max_words * 1.5))
         if s.bullet_count > 6:
@@ -594,7 +741,7 @@ def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[di
     total_chars = ok_chars = 0
     for s in slides:
         for r in s.runs:
-            if r.is_furniture or r.size_pt is None:
+            if r.is_furniture or r.size_pt is None or not _meaningful(r.text):
                 continue
             total_chars += len(r.text)
             ok_chars += len(r.text) if r.size_pt >= profile.min_font_pt else 0
@@ -629,7 +776,9 @@ def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[di
             pacing = 100 - (0.7 - ratio) * 120
         criteria["pacing"] = _clamp(pacing)
 
-    weights = {"content_density": 0.25, "structure": 0.25, "typography": 0.20, "readability": 0.10, "images": 0.10, "pacing": 0.10}
+    criteria.update(visual_criteria or {})
+    weights = {"content_density": 0.20, "structure": 0.20, "typography": 0.15, "contrast": 0.10, "design": 0.10,
+               "readability": 0.08, "images": 0.07, "pacing": 0.10}
     total_w = sum(weights[k] for k in criteria)
     overall = sum(criteria[k] * weights[k] for k in criteria) / total_w if total_w else 0
     return {"overall": _clamp(overall), "criteria": criteria}
@@ -651,6 +800,16 @@ FIX_TITLES = {
     "HARD_TO_READ": "Simplify the language",
     "TOO_MANY_SLIDES": "Trim slide count to fit the time",
     "TOO_FEW_SLIDES": "Add supporting slides",
+    "LOW_CONTRAST": "Fix low-contrast text",
+    "TEXT_OFF_SLIDE": "Fix text running off the slide",
+    "OFF_SLIDE": "Bring elements back inside the slide",
+    "CLUTTERED": "Declutter crowded slides",
+    "TOO_MANY_COLORS": "Simplify the colour palette",
+    "MISALIGNED": "Align elements precisely",
+    "TITLE_POSITION": "Keep titles in one position",
+    "WEAK_HIERARCHY": "Make titles stand out",
+    "INCONSISTENT_TITLE_SIZES": "Use one title size",
+    "UNBALANCED": "Balance slide layouts",
 }
 
 
@@ -669,8 +828,15 @@ def top_fixes(flags: list[Flag], sections: list[dict], limit: int = 5) -> list[d
         candidates.append({"title": FIX_TITLES.get(code, code.replace("_", " ").title()), "detail": detail + where,
                            "code": code, "slides": sorted(set(slide_nums)), "impact": round(impact, 2)})
 
+    missing = [sec for sec in sections if sec["status"] == "missing"]
+    if len(missing) >= 3:  # one combined fix, so missing sections don't crowd out everything else
+        names = ", ".join(sec["name"] for sec in missing)
+        candidates.append({"title": "Add the missing sections", "code": "MISSING_SECTION",
+                           "detail": f"No slides cover: {names}. Add one slide for each, in this order, "
+                                     f"after slide {missing[0]['suggested_after_slide']}.",
+                           "slides": [], "impact": 3.6})
     for sec in sections:
-        if sec["status"] == "missing":
+        if sec["status"] == "missing" and len(missing) < 3:
             after = sec["suggested_after_slide"]
             candidates.append({"title": f"Add the '{sec['name']}' section", "code": "MISSING_SECTION",
                                "detail": f"No slide covers {sec['name']}." + (f" Add it after slide {after}." if after else ""),
@@ -687,8 +853,13 @@ def top_fixes(flags: list[Flag], sections: list[dict], limit: int = 5) -> list[d
 # --------------------------------------------------------------------------- entry point
 
 
-def analyze_pptx(data: bytes, profile: Profile, time_limit_min: float | None = None) -> dict:
-    """Analyze raw .pptx bytes in memory and return the JSON-serializable audit report."""
+def analyze_pptx(data: bytes, profile: Profile, time_limit_min: float | None = None, visual: bool = True) -> dict:
+    """Analyze raw .pptx bytes in memory and return the JSON-serializable audit report.
+
+    visual=True adds Phase 2 layout checks and, when LibreOffice is available, rendered-slide
+    checks (contrast, palette, clutter, balance) plus red-boxed thumbnails.
+    """
+    from app import visual as visual_mod
     t0 = time.perf_counter()
     if time_limit_min is not None and time_limit_min <= 0:
         time_limit_min = None
@@ -699,7 +870,10 @@ def analyze_pptx(data: bytes, profile: Profile, time_limit_min: float | None = N
         if sec["status"] == "missing":
             flags.append(Flag("MISSING_SECTION", "high", f"Missing section: {sec['name']}.",
                               f"Add a slide covering {sec['name']}.", None))
-    scores = score(deck, profile, flags, sections, stats, time_limit_min)
+
+    vis = visual_mod.run_visual(data if visual else None, deck)
+    flags.extend(vis.flags)
+    scores = score(deck, profile, flags, sections, stats, time_limit_min, vis.criteria)
 
     by_slide: dict[int, list[dict]] = defaultdict(list)
     deck_flags = []
@@ -721,7 +895,9 @@ def analyze_pptx(data: bytes, profile: Profile, time_limit_min: float | None = N
             "has_notes": s.has_notes,
             "text": s.body_paragraphs,
             "flags": by_slide.get(s.index, []),
+            "thumbnail": None,
         })
+    visual_mod.attach_thumbnails(vis, slides_out)
 
     return {
         "profile": {**profile.to_dict(), "purpose_note": profile.purpose_note},
@@ -738,6 +914,7 @@ def analyze_pptx(data: bytes, profile: Profile, time_limit_min: float | None = N
         "slides": slides_out,
         "deck_flags": deck_flags,
         "top_fixes": top_fixes(flags, sections),
+        "visual": vis.summary(),
         "meta": {
             "section_matching": method,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000),
