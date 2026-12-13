@@ -39,9 +39,14 @@ Degradations: `small_text`, `misaligned`, `palette_clash`, `clutter`, `stretched
      `ppt-analyzer` only. In Colab, click the key icon (Secrets), add `GITHUB_TOKEN`, and allow notebook access.
      The token never appears in the notebook. The zip is used first if both are present.
 2. Open `training/taste/train_head.ipynb` in Colab (File → Upload notebook).
-   Choose **Runtime → Change runtime type → GPU** (an L4 is plenty; a T4 works). A *High-RAM* runtime gives more CPUs
-   for rendering.
-3. Set `N_DECKS`, `ROUNDS`, `ENCODER` and `EPOCHS` in the first cell, then **Run all**. The notebook then:
+3. Run it in two stages, so the GPU isn't paid for while LibreOffice renders on the CPU:
+   - **Render stage:** choose **Runtime → Change runtime type → CPU** with *High-RAM* (more CPUs), set
+     `STAGE = "render"` in the first cell, and **Run all**. It stops after saving `pairs.tar.gz` to Drive.
+   - **Train stage:** switch to an **L4 GPU** (a T4 works), set `STAGE = "train"`, and **Run all** again. It reuses
+     `pairs.tar.gz`, so nothing is rendered twice.
+
+   (`STAGE = "all"` runs everything on one GPU runtime; the GPU then sits idle during rendering.)
+   Together the two stages:
    - mounts Drive and keeps everything in `MyDrive/ppt-taste/`,
    - installs LibreOffice (`apt`) and the Python packages,
    - fetches the decks, then renders and degrades them on all CPUs (`pairs.tar.gz` is saved to Drive, so a
