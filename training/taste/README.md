@@ -1,0 +1,104 @@
+# Taste judge (learned "Visual polish" score)
+
+The rule checks catch measurable problems such as contrast, font sizes and alignment. They cannot judge
+taste, and they sometimes misjudge good design: a tidy card grid can look "cluttered" to them. The taste judge is a
+small learned model that scores **how polished a rendered slide looks** (0–100). It sits **beside** the rules as
+the optional `visual_polish` criterion and never replaces them.
+
+- **Model:** a frozen open image encoder (CLIP ViT-B/32 by default, MIT; or SigLIP base, Apache-2.0) feeds
+  - a score head trained with a pairwise ranking loss ("this slide looks better than that one"), and
+  - a multi-label flaw head that guesses which kind of problem a slide has.
+- **Labels for free:** good slides are broken in controlled ways (`degrade.py`). The original is then the better
+  slide of each pair. There is an optional step for teacher labels from Qwen2.5-VL-7B, run on Colab only.
+- **Serving:** one ONNX int8 file (about 90 MB with CLIP), run with onnxruntime on CPU. The model is not shipped and nothing calls an API.
+  If the file is absent, the app behaves exactly as before.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `fetch_zenodo.py` | Downloads licence-checked Zenodo10K decks and writes `attribution.csv` (see `DATA.md`) |
+| `render.py` | Renders decks to slide PNGs (about 512 px wide) with the app's own LibreOffice → PyMuPDF path |
+| `degrade.py` | Renders originals plus R degraded copies per deck and writes `pairs.csv` (original, degraded, better=original, degradation) |
+| `taste_lib.py` | Encoder, heads, embedding, training loop, calibration (shared by the notebook and the CLI) |
+| `train.py` | CLI training. `--encoder tiny` gives a CPU smoke run with no download |
+| `train_head.ipynb` | **The real training run, on Google Colab** (GPU) |
+| `export_onnx.py` | Exports encoder + heads to ONNX, quantises to int8 and embeds the calibration and flaw names |
+| `eval.py`, `pairs_template.csv` | Human check: builds a judging kit (`judge.html`) and scores model agreement |
+| `DATA.md` | Dataset and encoder licences |
+
+Degradations: `small_text`, `misaligned`, `palette_clash`, `clutter`, `stretched_image`, `low_contrast`.
+
+## Train on Google Colab (Pro)
+
+1. **GitHub token.** The repo is private, so Colab needs a read-only token to clone it. On GitHub, create a fine-grained
+   personal access token with *Contents: read* on `ppt-analyzer` only. In Colab, click the key icon (Secrets),
+   add `GITHUB_TOKEN`, and allow notebook access. The token never appears in the notebook.
+2. Open `training/taste/train_head.ipynb` in Colab (File → Open notebook → GitHub, or upload it).
+   Choose **Runtime → Change runtime type → GPU** (an L4 is plenty; a T4 works). A *High-RAM* runtime gives more CPUs
+   for rendering.
+3. Set `N_DECKS`, `ROUNDS`, `ENCODER` and `EPOCHS` in the first cell, then **Run all**. The notebook then:
+   - mounts Drive and keeps everything in `MyDrive/ppt-taste/`,
+   - installs LibreOffice (`apt`) and the Python packages,
+   - fetches the decks, then renders and degrades them on all CPUs (`pairs.tar.gz` is saved to Drive, so a
+     disconnect does not cost the renders),
+   - embeds every slide once on the GPU, trains the heads (seconds to minutes), and prints validation accuracy
+     per degradation type on held-out decks,
+   - exports `MyDrive/ppt-taste/model/taste_int8.onnx` and builds `judge_kit.zip`.
+4. **Optional teacher labels.** In the cell marked ⚠️ OPTIONAL, set `RUN_TEACHER = True`. Qwen2.5-VL-7B-Instruct labels
+   the flaws on original slides, and the heads are retrained with those labels. It needs an L4 or A100; on a T4 it loads in 4-bit.
+
+Rough timings: rendering takes about 5–20 s per deck per render, so 1,500 decks × 3 renders on 8 CPUs takes a few hours.
+Start with `N_DECKS = 200` to check the whole flow first.
+
+## Use the model in the app
+
+```powershell
+New-Item -ItemType Directory -Force models\taste
+# copy taste_int8.onnx from Google Drive (MyDrive/ppt-taste/model/) into models\taste\
+uv run uvicorn app.main:app --reload
+```
+
+The app looks for `models/taste/taste_int8.onnx`, or for the path in `TASTE_MODEL_PATH`. When the file is found, the report gains:
+- `scores.criteria.visual_polish` (0–100, the deck mean, weighted 0.05 in the overall score),
+- `visual.visual_polish`, and a `visual_polish` value on each rendered slide.
+
+Without the file, none of these keys appear and every other score is unchanged. A broken file is logged and ignored.
+`models/` and `*.onnx` are gitignored. For Azure, copy the file into the image next to the other models, for example
+`COPY models/taste/taste_int8.onnx /app/models/taste/` together with `ENV TASTE_MODEL_PATH=/app/models/taste/taste_int8.onnx`.
+
+## Human check (about 300 pairs)
+
+The notebook's last cell runs `eval.py make-kit`. It uses only decks the heads never trained on, mixes synthetic pairs with
+about 30% "natural" pairs (two different real slides), and randomises the A/B order. To use the kit:
+1. Unzip `judge_kit.zip` and send the `kit` folder to friends. Each person opens `kit/judge.html`, presses **A**, **B** or **S**
+   (about the same), and clicks *Download my answers*, which saves `<name>_judgements.csv` in the `pairs_template.csv` format.
+2. Score the model:
+
+```powershell
+uv run python -m training.taste.eval score kit kit\*_judgements.csv --model models\taste\taste_int8.onnx
+```
+
+The report includes:
+- model agreement with the human majority, overall and per degradation type,
+- agreement on natural pairs (the real test of taste),
+- whether humans agree that the degraded slides are worse,
+- inter-judge agreement,
+- flaw-head accuracy per type.
+
+## Local smoke run (CPU, no downloads)
+
+```powershell
+uv run python -m training.taste.degrade C:\path\to\decks out\pairs --rounds 2
+uv run python -m training.taste.train out\pairs out\run --encoder tiny --epochs 5
+uv run python -m training.taste.export_onnx out\run\heads.pt out\model\taste_int8.onnx
+```
+
+`uv run pytest tests/test_taste.py` runs the same chain on generated decks (it needs LibreOffice).
+
+## Known limits (v1)
+
+- Synthetic degradations teach "broken vs. intact", not fine taste between two decent slides. The natural pairs in
+  the human check measure how far that carries. Teacher polish ratings (saved as `teacher_polish.json`) are the next source of
+  ranking pairs between real slides.
+- The 0–100 calibration is a sigmoid set halfway between typical original and degraded scores. It is relative, not absolute.

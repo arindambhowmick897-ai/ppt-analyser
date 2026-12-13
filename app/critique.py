@@ -41,7 +41,7 @@ AUDIENCE = {
 CRITERIA_LABELS = {
     "content_density": "concise text", "typography": "font sizes", "structure": "structure",
     "readability": "readability", "images": "image quality", "pacing": "pacing",
-    "contrast": "text contrast", "design": "layout and design",
+    "contrast": "text contrast", "design": "layout and design", "visual_polish": "visual polish",
 }
 
 EXAMPLE_FACTS = """Purpose: Investor pitch. Audience: investors.

@@ -59,14 +59,18 @@ class VisualResult:
     palette: list[dict] = field(default_factory=list)
     images: dict[int, Image.Image] = field(default_factory=dict)  # slide index -> THUMB_WIDTH image
     render_ms: int | None = None
+    polish: dict[int, int] = field(default_factory=dict)  # slide index -> 0-100, only with a taste model
 
     def summary(self) -> dict:
-        return {
+        out = {
             "rendered": self.rendered,
             "reason": self.reason,
             "palette": self.palette,
             "render_ms": self.render_ms,
         }
+        if self.polish:
+            out["visual_polish"] = self.criteria.get("visual_polish")
+        return out
 
 
 # --------------------------------------------------------------------------- rendering
@@ -668,6 +672,18 @@ def _rendered_checks(data: bytes, deck: DeckData, soffice: str, result: VisualRe
         result.criteria["contrast"] = int(round(100 * ok_chars / total_chars))
     result.rendered = True
     result.render_ms = round((time.perf_counter() - t0) * 1000)
+    _taste_polish(result)
+
+
+def _taste_polish(result: VisualResult) -> None:
+    """Optional learned 'Visual polish' criterion (app/taste.py). Skipped, changing nothing, when no
+    taste model is installed."""
+    from app import taste
+
+    polish = taste.score_slides(result.images)
+    if polish:
+        result.polish = polish
+        result.criteria["visual_polish"] = int(round(sum(polish.values()) / len(polish)))
 
 
 # --------------------------------------------------------------------------- red boxes
@@ -742,4 +758,6 @@ def attach_thumbnails(result: VisualResult, slides_out: list[dict]) -> None:
             # and the PDF builder draws boxes from the same bboxes.
             number_flags(s["flags"])
             s["thumbnail"] = to_data_url(img)
+        if s["index"] in result.polish:
+            s["visual_polish"] = result.polish[s["index"]]
     result.images.clear()  # free memory as soon as thumbnails are encoded

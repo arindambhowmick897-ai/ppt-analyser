@@ -21,12 +21,14 @@ dependencies = [
     # Prebuilt CPU wheel only (see [tool.uv]): no Visual Studio / compiler needed.
     "llama-cpp-python==0.3.19",
     "huggingface-hub>=0.26",
+    "onnxruntime>=1.20",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8.3",
     "httpx>=0.28",
+    "onnx>=1.17",
 ]
 
 [tool.uv]

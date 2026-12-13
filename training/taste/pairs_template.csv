@@ -1,0 +1,4 @@
+pair_id,image_a,image_b,degradation,judge,choice,notes
+h0001,img/h0001_a.png,img/h0001_b.png,clutter,arindam,A,B has random shapes everywhere
+h0002,img/h0002_a.png,img/h0002_b.png,natural,arindam,B,
+h0003,img/h0003_a.png,img/h0003_b.png,small_text,friend1,same,cannot tell

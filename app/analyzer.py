@@ -809,7 +809,8 @@ def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[di
 
     criteria.update(visual_criteria or {})
     weights = {"content_density": 0.20, "structure": 0.20, "typography": 0.15, "contrast": 0.10, "design": 0.10,
-               "readability": 0.08, "images": 0.07, "pacing": 0.10}
+               "readability": 0.08, "images": 0.07, "pacing": 0.10,
+               "visual_polish": 0.05}  # only present when the optional taste model is installed
     total_w = sum(weights[k] for k in criteria)
     overall = sum(criteria[k] * weights[k] for k in criteria) / total_w if total_w else 0
 
