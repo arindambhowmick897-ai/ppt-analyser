@@ -216,19 +216,20 @@ def test_app_loads_exported_model(smoke_model, monkeypatch):
     assert 0 <= vals[0] <= 100
 
 
-def test_visual_polish_reported_but_not_scored(smoke_model, monkeypatch):
+def test_visual_polish_criterion_in_report(smoke_model, monkeypatch):
     onnx_path, _, _ = smoke_model
     monkeypatch.setenv("TASTE_MODEL_PATH", str(onnx_path))
     data = make_taste_deck()
     rep = analyze_pptx(data, get_profile("college"))
-    assert 0 <= rep["visual"]["visual_polish"] <= 100
+    crit = rep["scores"]["criteria"]
+    assert 0 <= crit["visual_polish"] <= 100
+    assert rep["visual"]["visual_polish"] == crit["visual_polish"]
     assert all(0 <= s["visual_polish"] <= 100 for s in rep["slides"])
-    # Kept out of the score until retrained: criteria and overall match a run without the model.
-    assert "visual_polish" not in rep["scores"]["criteria"]
+    # Every other criterion is identical to a run without the model.
     monkeypatch.setenv("TASTE_MODEL_PATH", str(onnx_path) + ".missing")
-    base = analyze_pptx(data, get_profile("college"))["scores"]
-    assert rep["scores"]["criteria"] == base["criteria"]
-    assert rep["scores"]["overall"] == base["overall"]
+    base = analyze_pptx(data, get_profile("college"))["scores"]["criteria"]
+    assert "visual_polish" not in base
+    assert {k: v for k, v in crit.items() if k != "visual_polish"} == base
 
 
 def test_eval_kit_and_scoring(smoke_model, tmp_path):

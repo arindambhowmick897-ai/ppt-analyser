@@ -3,9 +3,11 @@
 The rule checks catch measurable problems such as contrast, font sizes and alignment. They cannot judge
 taste, and they sometimes misjudge good design: a tidy card grid can look "cluttered" to them. The taste judge is a
 small learned model that scores **how polished a rendered slide looks** (0–100). It sits **beside** the rules as
-an optional `visual_polish` score and never replaces them. For now it is reported but **not** counted in the
-overall score: v1 marks down modern dark-theme decks, because its training decks were almost all white academic
-slides. It goes back into the score once it is retrained on a wider mix of designs.
+an optional `visual_polish` criterion (5% of the overall score) and never replaces them. v1 was kept out of the
+score because it marked down modern dark-theme decks (its training decks were almost all white academic slides).
+v2 fixed that: 93.8% held-out pair accuracy (96% on re-themed modern decks), 72% agreement with Slides-Align
+human rankings (chance is 50%), and on the owner's decks a dark redesign now scores about level with its original
+(79 vs 82; v1 gave 56 vs 72).
 
 - **Model:** a frozen open image encoder (CLIP ViT-B/32 by default, MIT; or SigLIP base, Apache-2.0) feeds
   - a score head trained with a pairwise ranking loss ("this slide looks better than that one"), and

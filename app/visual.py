@@ -676,16 +676,17 @@ def _rendered_checks(data: bytes, deck: DeckData, soffice: str, result: VisualRe
 
 
 def _taste_polish(result: VisualResult) -> None:
-    """Optional learned 'Visual polish' score (app/taste.py). Skipped when no taste model is installed.
+    """Optional learned 'Visual polish' criterion (app/taste.py). Skipped, changing nothing, when no
+    taste model is installed.
 
-    Reported per slide and in the visual summary only, not as a scored criterion: v1 marks down modern
-    dark-theme decks (its training decks were almost all white academic slides), so it stays out of
-    the overall score until it is retrained on a wider mix of designs."""
+    Scored at a small weight (5%). v1 was kept out of the score because it marked down modern
+    dark-theme decks; v2, trained on the same content re-laid in modern themes, no longer does."""
     from app import taste
 
     polish = taste.score_slides(result.images)
     if polish:
         result.polish = polish
+        result.criteria["visual_polish"] = int(round(sum(polish.values()) / len(polish)))
 
 
 # --------------------------------------------------------------------------- red boxes
