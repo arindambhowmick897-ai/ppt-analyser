@@ -90,3 +90,9 @@ Slidesgo and scraping SlideShare. Their terms don't depend on commercial use.
 | [Slides-Align1.5k](https://huggingface.co/datasets/Yqy6/Slides-Align) | Code MIT; data licence still to confirm on the HF card | Use as the second human check (~1,500 human rankings of modern AI-made decks), not for training |
 | [InfoVis/Data](https://huggingface.co/datasets/InfoVis/Data) | Annotations CC BY-NC 4.0; images "non-commercial academic research" | Add a sample of its slide images (the full set is ~1.55 TB, too big). Download only a few image shards |
 | SlideVQA | Repo LICENSE not checked; the decks are downloaded from SlideShare | Skip: it means scraping SlideShare |
+
+**Retention:** All downloaded decks, rendered images and pairs are deleted from Colab, Drive and this
+machine once v2 is trained and tested. Only the model file and the training notes are kept.
+**Hand-picked templates:** The owner may download a few templates by hand, through each site's normal download
+page, into a `manual/` folder. These are used for training only, never committed, and deleted with the rest.
+Nothing is bulk-downloaded or scraped from sites whose terms forbid it.
