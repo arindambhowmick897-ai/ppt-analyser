@@ -249,3 +249,104 @@ def test_eval_kit_and_scoring(smoke_model, tmp_path):
     rep = taste_eval.score_kit(kit, [tmp_path / "j.csv"], onnx_path)
     assert rep["humans_agree_with_synthetic_label"] == 1.0
     assert 0 <= rep["model_agreement_with_humans"]["overall"]["agreement"] <= 1
+
+
+# --------------------------------------------------------------------------- v2: modern themes, sources, new checks
+
+
+def test_reskin_builds_tidy_themed_deck():
+    from training.taste.reskin import THEME_BY_NAME, reskin
+
+    theme = THEME_BY_NAME["midnight_teal"]
+    out = Presentation(io.BytesIO(reskin(make_taste_deck(), theme)))
+    assert len(out.slides) == 4
+    for s in out.slides:
+        assert str(s.background.fill.fore_color.rgb) == theme.bg
+        for sh in degrade.iter_shapes(s.shapes):
+            for _, r in degrade.text_runs(sh):
+                assert r.font.size.pt >= 11  # footer numbers 11 pt, body >= 16 pt
+    pics = [sh for s in out.slides for sh in s.shapes if degrade.is_picture(sh)]
+    assert len(pics) == 1 and abs(pics[0].width / pics[0].height - 160 / 120) < 0.01  # never stretched
+
+
+def test_misaligned_only_moves_shapes_that_lined_up():
+    prs = Presentation(io.BytesIO(make_taste_deck()))
+    W, H = prs.slide_width, prs.slide_height
+    cards, picture = prs.slides[3], prs.slides[2]
+    assert "misaligned" in degrade.applicable(cards, W, H)  # two cards share a top edge
+    before = [(sh.left, sh.top) for sh in cards.shapes]
+    assert degrade.misaligned(cards, __import__("random").Random(0), W, H, 1.0)
+    moved = [b != (sh.left, sh.top) for b, sh in zip(before, cards.shapes)]
+    assert any(moved)
+    assert max(abs(sh.left - b[0]) for b, sh in zip(before, cards.shapes)) >= 0.03 * W
+
+
+def test_reskinned_twin_shares_group_and_split():
+    from pathlib import Path
+
+    from training.taste import taste_lib as tl
+
+    assert degrade.deck_group(Path("abc.pptx")) == degrade.deck_group(Path("abc__midnight_teal.pptx"))
+    pairs = [{"deck_id": f"d{i}{t}", "group": f"g{i}"} for i in range(20) for t in "ab"]
+    train, val = tl.split_by_deck(pairs, 0.2)
+    assert {p["group"] for p in train}.isdisjoint({p["group"] for p in val}) and val
+
+
+def test_kit_balances_sources_and_adds_own_decks(smoke_model, tmp_path):
+    import csv
+
+    from training.taste import eval as taste_eval
+
+    _, pairs_dir, _ = smoke_model
+    rows = list(csv.DictReader(open(pairs_dir / "pairs.csv", encoding="utf-8")))
+    half = {r["deck_id"] for r in rows[: len(rows) // 2]}
+    for r in rows:
+        r["source"] = "reskin" if r["deck_id"] in half else "zenodo"
+    pdir = tmp_path / "pairs"
+    import shutil
+
+    shutil.copytree(pairs_dir / "img", pdir / "img")
+    degrade.write_pairs(rows, pdir / "pairs.csv")
+    own = tmp_path / "own"
+    own.mkdir()
+    (own / "MyProjectDeck_PPT.pptx").write_bytes(make_taste_deck(1))
+    (own / "MyProjectDeck_Redesigned.pptx").write_bytes(make_taste_deck(2))
+    key = taste_eval.make_kit(pdir, tmp_path / "kit", n=20, natural=0.3, own=own, n_own=6)
+    kinds = {k["degradation"] for k in key}
+    assert "own_versions" in kinds and len(key) == 20
+    srcs = {k["source"] for k in key}
+    assert {"reskin", "zenodo", "own"} <= srcs
+    assert not (tmp_path / "kit" / "_own").exists()
+
+
+def test_slides_align_agreement(smoke_model, tmp_path):
+    from training.taste import eval as taste_eval
+
+    onnx_path, pairs_dir, rows = smoke_model
+    root = tmp_path / "sa"
+    recs = []
+    origs = sorted({r["original"] for r in rows})
+    for i, prod in enumerate(["Gamma", "Skyworks", "Quake"]):
+        d = root / prod / "topic_introduction" / "Fin Tech" / "slide_images"
+        d.mkdir(parents=True)
+        for j in range(2):
+            Image.open(pairs_dir / origs[(i + j) % len(origs)]).save(d / f"{j}.png")
+        recs.append({"product": {"Skyworks": "Skywork", "Quake": "Quark"}.get(prod, prod),
+                     "difficulty": "topic_introduction", "topic": "FinTech", "rank": i + 1})
+    (root / "Slides-Align.json").write_text(json.dumps({"results": recs}), encoding="utf-8")
+    rep = taste_eval.score_slides_align(root, onnx_path)
+    assert rep["decks_scored"] == 3 and rep["records_without_images"] == 0
+    assert rep["topics"] == 1 and 0 <= rep["pairwise_agreement"] <= 1
+
+
+def test_evaluate_reports_per_source():
+    import torch
+
+    from training.taste import taste_lib as tl
+
+    emb = {f"{k}{i}": np.random.default_rng(i).normal(size=8).astype(np.float32) for i in range(6) for k in "od"}
+    pairs = [{"original": f"o{i}", "degraded": f"d{i}", "degradation": "clutter", "source": "reskin" if i % 2 else "zenodo"}
+             for i in range(6)]
+    torch.manual_seed(0)
+    res = tl.evaluate(tl.Heads(8), pairs, emb)
+    assert set(res["per_source"]) == {"reskin", "zenodo"} and res["per_source"]["reskin"]["n"] == 3

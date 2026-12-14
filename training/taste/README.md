@@ -19,14 +19,16 @@ slides. It goes back into the score once it is retrained on a wider mix of desig
 
 | File | What it does |
 |---|---|
-| `fetch_zenodo.py` | Downloads licence-checked Zenodo10K decks and writes `attribution.csv` (see `DATA.md`) |
+| `fetch_zenodo.py` | Downloads Zenodo10K decks (`--licences open` or `all`) and writes `attribution.csv` (see `DATA.md`) |
+| `fetch_more.py` | v2: PPTArena decks (training) and Slides-Align slide images plus human rankings (testing only) |
+| `reskin.py` | v2: re-lays real decks in 14 modern themes (dark, light, bold), giving "good" slides that are not white academic slides |
 | `render.py` | Renders decks to slide PNGs (about 512 px wide) with the app's own LibreOffice → PyMuPDF path |
 | `degrade.py` | Renders originals plus R degraded copies per deck and writes `pairs.csv` (original, degraded, better=original, degradation) |
 | `taste_lib.py` | Encoder, heads, embedding, training loop, calibration (shared by the notebook and the CLI) |
 | `train.py` | CLI training. `--encoder tiny` gives a CPU smoke run with no download |
 | `train_head.ipynb` | **The real training run, on Google Colab** (GPU) |
 | `export_onnx.py` | Exports encoder + heads to ONNX, quantises to int8 and embeds the calibration and flaw names |
-| `eval.py`, `pairs_template.csv` | Human check: builds a judging kit (`judge.html`) and scores model agreement |
+| `eval.py`, `pairs_template.csv` | Human check: builds a judging kit (`judge.html`) and scores model agreement; `slides-align` scores against published human rankings |
 | `DATA.md` | Dataset and encoder licences |
 
 Degradations: `small_text`, `misaligned`, `palette_clash`, `clutter`, `stretched_image`, `low_contrast`.
@@ -107,6 +109,22 @@ uv run python -m training.taste.export_onnx out\run\heads.pt out\model\taste_int
 ```
 
 `uv run pytest tests/test_taste.py` runs the same chain on generated decks (it needs LibreOffice).
+
+## v2: why and what changed
+
+v1 scored 89.5% on held-out synthetic pairs but, on real decks, rated plain white academic slides far above
+modern dark designs: almost every training deck was a white Zenodo deck, and two degradations add colour or darkness.
+v2:
+- **More and broader decks:** Zenodo10K under every licence except closed ones (training only), PPTArena's 100 real
+  decks, and each deck re-laid in a modern theme (`reskin.py`), so dark and colourful slides appear on the "good" side too.
+- **Grouped split:** a re-themed deck and its source share a `group`, so they are never split across train and validation.
+  `pairs.csv` gains `source` and `group` columns, and validation reports accuracy per source.
+- **Visible misalignment:** only shapes that lined up with another shape are moved, by 3–7% (v1 moved everything 1–3.5%,
+  about 3 px at the model's 224 px input). Stretching is stronger (×1.75 or ×0.5).
+- **Better human check:** the kit balances pairs across sources, half the natural pairs are plain vs modern, and
+  `--own DIR` adds your own decks (the same slide from two versions of a deck). `eval.py slides-align` adds an automatic
+  check against about 1,300 published human rankings of AI-made decks.
+- **Faster GPU stage:** the render stage also saves `pairs.tar` on Drive, and the GPU stage unpacks that one file.
 
 ## Known limits (v1)
 

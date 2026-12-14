@@ -120,13 +120,18 @@ def embed_images(encoder: Encoder, root: Path, rel_paths: list[str], batch: int 
 
 
 def split_by_deck(pairs: list[dict], val_frac: float = 0.15, seed: int = 0) -> tuple[list[dict], list[dict]]:
-    """Hold out whole decks, so validation never sees a slide whose twin was trained on."""
-    decks = sorted({p["deck_id"] for p in pairs})
+    """Hold out whole decks, so validation never sees a slide whose twin was trained on.
+
+    A re-themed deck and its source share a `group` (degrade.py), and are held out together."""
+    def key(p: dict) -> str:
+        return p.get("group") or p["deck_id"]
+
+    groups = sorted({key(p) for p in pairs})
     rng = np.random.default_rng(seed)
-    rng.shuffle(decks)
-    n_val = max(1, int(round(len(decks) * val_frac))) if len(decks) > 1 else 0
-    val = set(decks[:n_val])
-    return [p for p in pairs if p["deck_id"] not in val], [p for p in pairs if p["deck_id"] in val]
+    rng.shuffle(groups)
+    n_val = max(1, int(round(len(groups) * val_frac))) if len(groups) > 1 else 0
+    val = set(groups[:n_val])
+    return [p for p in pairs if key(p) not in val], [p for p in pairs if key(p) in val]
 
 
 def flaw_targets(pairs: list[dict], extra: dict[str, list[str]] | None = None) -> dict[str, np.ndarray]:
@@ -183,6 +188,12 @@ def evaluate(heads: Heads, pairs: list[dict], emb: dict[str, np.ndarray]) -> dic
             "pair_acc": float(correct[idx].mean()),
             "flaw_acc": float(np.mean([FLAWS[pred_flaw[i]] == kind for i in idx])) if kind in FLAWS else None,
         }
+    sources = sorted({p.get("source") or "" for p in pairs})
+    if sources != [""]:  # v2: e.g. zenodo / pptarena / reskin (modern themes, where v1 failed)
+        res["per_source"] = {}
+        for src in sources:
+            idx = [i for i, p in enumerate(pairs) if (p.get("source") or "") == src]
+            res["per_source"][src or "-"] = {"n": len(idx), "pair_acc": float(correct[idx].mean())}
     return res
 
 

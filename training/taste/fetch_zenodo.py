@@ -1,9 +1,11 @@
 """Download a sample of Zenodo10K (Forceless/Zenodo10K) decks whose licence allows reuse for training.
 
-    python -m training.taste.fetch_zenodo OUT_DIR --n 500 [--max-mb 40] [--seed 0]
+    python -m training.taste.fetch_zenodo OUT_DIR --n 500 [--licences open|all] [--max-mb 40] [--seed 0]
 
-Only files under the licences in ALLOWED are fetched (see DATA.md for why); each deck's licence,
-title, DOI and source URL go to OUT_DIR/attribution.csv so credit can be given.
+--licences open (default) fetches only the licences in ALLOWED. --licences all also takes the
+non-commercial and no-derivatives decks (training-only use on a non-commercial site, see DATA.md);
+only "other-closed" is never fetched. Each deck's licence, title, DOI and source URL go to
+OUT_DIR/attribution.csv so credit can be given.
 """
 
 from __future__ import annotations
@@ -24,6 +26,9 @@ ALLOWED = {
 }
 
 
+NEVER = {"other-closed"}
+
+
 def repo_path(row: dict) -> str:
     """Path of a deck inside the dataset repo (rule from the dataset card)."""
     base = f"{row['checksum'][4:]}-{row['filename']}"
@@ -38,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--n", type=int, default=500)
     ap.add_argument("--max-mb", type=float, default=40.0, help="skip very large decks")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--licences", choices=["open", "all"], default="open")
     args = ap.parse_args(argv)
 
     import pyarrow.parquet as pq
@@ -45,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
 
     meta = hf_hub_download(REPO, "data/pptx-00000-of-00001.parquet", repo_type="dataset")
     rows = [r for r in pq.read_table(meta).to_pylist()
-            if r["license"] in ALLOWED and r["filename"].lower().endswith(".pptx") and r["size"] <= args.max_mb * 1e6]
+            if (r["license"] in ALLOWED if args.licences == "open" else r["license"] not in NEVER) and r["filename"].lower().endswith(".pptx") and r["size"] <= args.max_mb * 1e6]
     random.Random(args.seed).shuffle(rows)
     args.out.mkdir(parents=True, exist_ok=True)
     got = []

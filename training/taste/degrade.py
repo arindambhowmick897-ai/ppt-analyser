@@ -8,16 +8,18 @@ costs 1 + R LibreOffice renders however many slides it has. Each changed slide b
 
 Degradations (edited in the .pptx, then rendered, so they look like real authoring mistakes):
     small_text       body text shrunk to ~half size
-    misaligned       elements nudged 1-3.5% off their positions, each by a different amount
+    misaligned       elements that lined up with another element nudged 3-7% off, each by a different amount
     palette_clash    text and shape fills recoloured with clashing saturated colours
     clutter          6-10 extra shapes and 2-3 stray text boxes piled on
-    stretched_image  a picture's aspect ratio distorted (x1.6 wide or x0.55 tall)
+    stretched_image  a picture's aspect ratio distorted (x1.75 wide or x0.5 tall)
     low_contrast     all text recoloured to nearly the background's brightness
 
     uv run python -m training.taste.degrade DECKS_DIR OUT_DIR [--rounds 2] [--workers 4] [--mirror DIR]
 
 Writes OUT_DIR/img/<deck_id>/orig/s001.png, OUT_DIR/img/<deck_id>/r1/s001.png, ... and
-OUT_DIR/pairs.csv with columns: pair_id, deck_id, slide, original, degraded, better, degradation.
+OUT_DIR/pairs.csv with columns: pair_id, deck_id, slide, original, degraded, better, degradation, source, group.
+source is the first folder under DECKS_DIR (e.g. zenodo, reskin, pptarena); group ties a re-themed deck
+("<stem>__<theme>.pptx", see reskin.py) to its source deck so train/val splits keep them together.
 
 Resumable: each finished deck gets OUT_DIR/img/<deck_id>/rows.json, and a rerun skips it. With --mirror
 (e.g. a Google Drive folder) every finished deck is also copied there at once, and a rerun on a fresh
@@ -54,7 +56,7 @@ DEGRADATIONS = ["small_text", "misaligned", "palette_clash", "clutter", "stretch
 CLASH = ["FF00FF", "00FF00", "FF6600", "0000FF", "FFFF00", "FF0000", "00FFFF", "8B4513"]
 FILLER = ["Important!", "See note", "Key point: synergy", "TBD", "Lorem ipsum dolor", "NEW", "Click here", "FYI"]
 MIN_DIFF = 0.8  # mean absolute pixel difference (0-255) below which a "degraded" slide is a no-op
-FIELDS = ["pair_id", "deck_id", "slide", "original", "degraded", "better", "degradation"]
+FIELDS = ["pair_id", "deck_id", "slide", "original", "degraded", "better", "degradation", "source", "group"]
 
 
 # --------------------------------------------------------------------------- shape helpers
@@ -105,6 +107,29 @@ def _movable(slide, W, H):
     return out
 
 
+def _aligned(slide, W, H) -> list:
+    """Movable shapes that share a left, right, top, bottom or centre line with another one (within 0.4%).
+
+    Nudging shapes that were never lined up changes nothing a viewer would notice, so only these count."""
+    shapes = _movable(slide, W, H)
+    tol_x, tol_y = 0.004 * W, 0.004 * H
+
+    def lines(sh):
+        return ([sh.left, sh.left + sh.width, sh.left + sh.width / 2], [sh.top, sh.top + sh.height, sh.top + sh.height / 2])
+
+    out = []
+    for a in shapes:
+        ax, ay = lines(a)
+        for b in shapes:
+            if a is b:
+                continue
+            bx, by = lines(b)
+            if any(abs(u - v) <= tol_x for u in ax for v in bx) or any(abs(u - v) <= tol_y for u in ay for v in by):
+                out.append(a)
+                break
+    return out
+
+
 def applicable(slide, W, H) -> list[str]:
     shapes = list(iter_shapes(slide.shapes))
     body_text = any(_has_text(s) and not is_title(s) for s in shapes)
@@ -112,7 +137,7 @@ def applicable(slide, W, H) -> list[str]:
     kinds = ["clutter"]
     if body_text:
         kinds.append("small_text")
-    if len(_movable(slide, W, H)) >= 2:
+    if len(_aligned(slide, W, H)) >= 2:
         kinds.append("misaligned")
     if any_text:
         kinds += ["palette_clash", "low_contrast"]
@@ -137,13 +162,17 @@ def small_text(slide, rng, W, H, luma):
 
 
 def misaligned(slide, rng, W, H, luma):
-    shapes = _movable(slide, W, H)
-    for sh in shapes:
-        dx = rng.choice([-1, 1]) * rng.uniform(0.012, 0.035) * W
-        dy = rng.choice([-1, 1]) * rng.uniform(0.008, 0.03) * H
+    # Big enough to survive the model's 224 px input (v1's 1-3.5% nudges were ~3 px there and mostly invisible).
+    shapes = _aligned(slide, W, H)
+    if len(shapes) < 2:
+        return False
+    moved = rng.sample(shapes, max(1, len(shapes) // 2 + rng.randint(0, 1)))
+    for sh in moved:
+        dx = rng.choice([-1, 1]) * rng.uniform(0.03, 0.07) * W
+        dy = rng.choice([-1, 1]) * rng.uniform(0.0, 0.05) * H
         sh.left = Emu(int(min(max(0, sh.left + dx), W - sh.width)))
         sh.top = Emu(int(min(max(0, sh.top + dy), H - sh.height)))
-    return len(shapes) >= 2
+    return True
 
 
 def palette_clash(slide, rng, W, H, luma):
@@ -185,12 +214,12 @@ def stretched_image(slide, rng, W, H, luma):
     for sh in iter_shapes(slide.shapes):
         if not is_picture(sh) or not sh.width or sh.width <= 0.05 * W:
             continue
-        if sh.width * 1.6 <= W and rng.random() < 0.6:
+        if sh.width * 1.75 <= W and rng.random() < 0.6:
             cx = sh.left + sh.width / 2
-            sh.width = Emu(int(sh.width * 1.6))
+            sh.width = Emu(int(sh.width * 1.75))
             sh.left = Emu(int(min(max(0, cx - sh.width / 2), W - sh.width)))
         else:
-            sh.height = Emu(int(sh.height * 0.55))
+            sh.height = Emu(int(sh.height * 0.5))
         changed = True
     return changed
 
@@ -256,8 +285,13 @@ def image_diff(a: Image.Image, b: Image.Image) -> float:
     return float(np.abs(np.asarray(a, dtype=np.int16) - np.asarray(b, dtype=np.int16)).mean())
 
 
+def deck_group(path: Path) -> str:
+    """A re-themed deck "<stem>__<theme>.pptx" belongs with its source "<stem>.pptx"."""
+    return deck_id(Path(path.stem.split("__")[0] + ".pptx"))
+
+
 def process_deck(path: Path, out: Path, rounds: int = 2, kinds: list[str] | None = None, width: int = WIDTH,
-                 max_slides: int = 30, seed: int = 0) -> list[dict]:
+                 max_slides: int = 30, seed: int = 0, source: str = "") -> list[dict]:
     kinds = kinds or DEGRADATIONS
     data = path.read_bytes()
     did = deck_id(path)
@@ -293,7 +327,7 @@ def process_deck(path: Path, out: Path, rounds: int = 2, kinds: list[str] | None
             rows.append({
                 "pair_id": f"{did}-r{r}-s{n:03d}", "deck_id": did, "slide": n,
                 "original": f"img/{did}/orig/s{n:03d}.png", "degraded": rel_d,
-                "better": "original", "degradation": kind,
+                "better": "original", "degradation": kind, "source": source, "group": deck_group(path),
             })
     save_done(out, did, rows)
     return rows
@@ -372,16 +406,16 @@ def rebuild_done(path: Path, out: Path, rounds: int = 2, kinds: list[str] | None
 
 
 def _safe_process(args):
-    path, out, rounds, kinds, width, max_slides, seed = args
+    path, out, rounds, kinds, width, max_slides, seed, source = args
     try:
-        return path.name, process_deck(path, out, rounds, kinds, width, max_slides, seed), None
+        return path.name, process_deck(path, out, rounds, kinds, width, max_slides, seed, source), None
     except Exception as exc:
         return path.name, [], str(exc)
 
 
 def write_pairs(rows: list[dict], path: Path) -> None:
     with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w = csv.DictWriter(f, fieldnames=FIELDS, restval="")
         w.writeheader()
         w.writerows(rows)
 
@@ -432,7 +466,11 @@ def main(argv: list[str] | None = None) -> int:
             mirror_deck(args.out, deck_id(p), args.mirror)
         log.info("[%d/%d] %s: %s", i, len(todo), p.name, f"skip ({err})" if err else f"{len(r)} pairs")
 
-    jobs = {p: (p, args.out, args.rounds, args.kinds, args.width, args.max_slides, args.seed) for p in todo}
+    def source_of(p: Path) -> str:
+        rel = p.relative_to(args.decks).parts
+        return rel[0] if len(rel) > 1 else ""
+
+    jobs = {p: (p, args.out, args.rounds, args.kinds, args.width, args.max_slides, args.seed, source_of(p)) for p in todo}
     if args.workers > 1:
         # app.visual.render_pdf keeps one LibreOffice profile per process, so workers never collide.
         with ProcessPoolExecutor(args.workers) as ex:
