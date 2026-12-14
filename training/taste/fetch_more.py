@@ -32,10 +32,15 @@ def pptarena(out: Path) -> int:
 
 
 def slides_align(out: Path, products: list[str] | None) -> int:
+    import os
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")  # per-file bars flood (and freeze) the Colab tab
     from huggingface_hub import snapshot_download
 
-    pats = ["Slides-Align.json"] + [f"{p}/*/*/slide_images/*" for p in (products or ["*"])]
-    root = snapshot_download("Yqy6/Slides-Align", repo_type="dataset", allow_patterns=pats, local_dir=out)
+    # eval.py scores at most the first 12 slides of a deck, so fetch only those (19k files, not 29k)
+    first12 = ["slide_000[1-9].*", "slide_001[0-2].*"]
+    pats = ["Slides-Align.json"] + [f"{p}/*/*/slide_images/{n}" for p in (products or ["*"]) for n in first12]
+    root = snapshot_download("Yqy6/Slides-Align", repo_type="dataset", allow_patterns=pats, local_dir=out,
+                             max_workers=32)
     print(f"Slides-Align -> {root}")
     return 0
 
