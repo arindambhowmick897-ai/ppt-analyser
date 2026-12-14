@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.analyzer import ShapeGeom, _keyword_hit, is_big_stat, is_label
+from app.analyzer import ShapeGeom, _keyword_hit, font_credit, is_big_stat, is_label
 from app.profiles import PROFILES, READ_MAX_WORDS, READ_MIN_FONT_PT, get_profile
 from app.visual import visual_groups
 
@@ -63,3 +63,13 @@ def test_section_phrasings():
     assert _keyword_hit(sections["Impact"].keywords, "hit-and-trial lab: whole-board accuracy")
     assert _keyword_hit(sections["Impact"].keywords, "backlit x-ray: 94% fault catch")
     assert not _keyword_hit(sections["Solution"].keywords, "agenda for the meeting")
+
+
+def test_font_credit_is_graded_not_pass_fail():
+    # 24 pt floor (hackathon): full credit at the floor, half at 18 pt, none at 12 pt or less.
+    assert font_credit(28, 24) == 1.0
+    assert font_credit(24, 24) == 1.0
+    assert font_credit(18, 24) == pytest.approx(0.5)
+    assert font_credit(12, 24) == 0.0
+    assert font_credit(8, 24) == 0.0
+    assert font_credit(16, 24) < font_credit(19, 24) < font_credit(22, 24)

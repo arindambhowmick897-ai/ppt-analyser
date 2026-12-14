@@ -622,6 +622,12 @@ def is_big_stat(text: str) -> bool:
 LABEL_MIN_PT = 9.0  # labels may be small, but not unreadable
 
 
+def font_credit(size_pt: float, floor_pt: float) -> float:
+    """Typography credit for one run: 1 at or above the floor, falling linearly to 0 at half the floor
+    (24 pt floor: 24 pt -> 1, 18 pt -> 0.5, 12 pt or less -> 0)."""
+    return max(0.0, min(1.0, (size_pt - floor_pt / 2) / (floor_pt / 2)))
+
+
 def _meaningful(text: str) -> bool:
     """Ignore runs like '.' or '|' that are too short to judge as text."""
     return sum(ch.isalnum() for ch in text) >= 2
@@ -768,14 +774,16 @@ def score(deck: DeckData, profile: Profile, flags: list[Flag], sections: list[di
         per_slide.append(max(0.0, sc))
     criteria["content_density"] = _clamp(100 * sum(per_slide) / len(per_slide)) if per_slide else 100
 
-    # Typography: share of characters at/above the font floor, minus extra font families.
+    # Typography: characters weighted by how close their size is to the font floor, minus extra font families.
+    # Graded, not pass/fail: 18 pt under a 24 pt floor is a real but small problem, 11 pt is a serious one,
+    # and counting both as zero pinned modern decks to 0 (and, through the cap below, the whole score).
     total_chars = ok_chars = 0
     for s in slides:
         for r in s.runs:
             if r.is_furniture or r.size_pt is None or not _meaningful(r.text) or is_label(r.text):
                 continue
             total_chars += len(r.text)
-            ok_chars += len(r.text) if r.size_pt >= profile.min_font_pt else 0
+            ok_chars += len(r.text) * font_credit(r.size_pt, profile.min_font_pt)
     typo = 100 * ok_chars / total_chars if total_chars else 100
     typo -= 10 * max(0, len(stats.get("fonts_used", [])) - 2)
     criteria["typography"] = _clamp(typo)
