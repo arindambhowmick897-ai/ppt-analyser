@@ -474,7 +474,7 @@ def geometry_checks(deck: DeckData, rendered: bool = False) -> list[Flag]:
             if out and not (g.kind == "picture" and covers_slide) and not g.is_furniture:
                 flags.append(Flag(
                     "OFF_SLIDE", "medium" if text_like else "low",
-                    f"A {g.kind} element extends beyond the slide edge and will be cut off.",
+                    f"{_element_phrase(g.kind)} extends beyond the slide edge and will be cut off.",
                     "Move or resize it so it sits fully inside the slide.", s.index,
                     [max(0.0, x), max(0.0, y), min(1.0, x + w) - max(0.0, x), min(1.0, y + h) - max(0.0, y)],
                 ))
@@ -764,3 +764,10 @@ def attach_thumbnails(result: VisualResult, slides_out: list[dict]) -> None:
         if s["index"] in result.polish:
             s["visual_polish"] = result.polish[s["index"]]
     result.images.clear()  # free memory as soon as thumbnails are encoded
+
+
+def _element_phrase(kind: str) -> str:
+    """'A picture', 'An image', or 'An element' for shapes of no particular kind."""
+    if not kind or kind == "other":
+        return "An element"
+    return f"{'An' if kind[0].lower() in 'aeiou' else 'A'} {kind} element"
