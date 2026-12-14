@@ -69,7 +69,7 @@ class VisualResult:
             "render_ms": self.render_ms,
         }
         if self.polish:
-            out["visual_polish"] = self.criteria.get("visual_polish")
+            out["visual_polish"] = int(round(sum(self.polish.values()) / len(self.polish)))
         return out
 
 
@@ -676,14 +676,16 @@ def _rendered_checks(data: bytes, deck: DeckData, soffice: str, result: VisualRe
 
 
 def _taste_polish(result: VisualResult) -> None:
-    """Optional learned 'Visual polish' criterion (app/taste.py). Skipped, changing nothing, when no
-    taste model is installed."""
+    """Optional learned 'Visual polish' score (app/taste.py). Skipped when no taste model is installed.
+
+    Reported per slide and in the visual summary only, not as a scored criterion: v1 marks down modern
+    dark-theme decks (its training decks were almost all white academic slides), so it stays out of
+    the overall score until it is retrained on a wider mix of designs."""
     from app import taste
 
     polish = taste.score_slides(result.images)
     if polish:
         result.polish = polish
-        result.criteria["visual_polish"] = int(round(sum(polish.values()) / len(polish)))
 
 
 # --------------------------------------------------------------------------- red boxes

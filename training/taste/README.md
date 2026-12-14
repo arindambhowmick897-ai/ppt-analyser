@@ -3,7 +3,9 @@
 The rule checks catch measurable problems such as contrast, font sizes and alignment. They cannot judge
 taste, and they sometimes misjudge good design: a tidy card grid can look "cluttered" to them. The taste judge is a
 small learned model that scores **how polished a rendered slide looks** (0–100). It sits **beside** the rules as
-the optional `visual_polish` criterion and never replaces them.
+an optional `visual_polish` score and never replaces them. For now it is reported but **not** counted in the
+overall score: v1 marks down modern dark-theme decks, because its training decks were almost all white academic
+slides. It goes back into the score once it is retrained on a wider mix of designs.
 
 - **Model:** a frozen open image encoder (CLIP ViT-B/32 by default, MIT; or SigLIP base, Apache-2.0) feeds
   - a score head trained with a pairwise ranking loss ("this slide looks better than that one"), and
@@ -69,10 +71,11 @@ uv run uvicorn app.main:app --reload
 ```
 
 The app looks for `models/taste/taste_int8.onnx`, or for the path in `TASTE_MODEL_PATH`. When the file is found, the report gains:
-- `scores.criteria.visual_polish` (0–100, the deck mean, weighted 0.05 in the overall score),
-- `visual.visual_polish`, and a `visual_polish` value on each rendered slide.
+- `visual.visual_polish` (0–100, the deck mean) and a `visual_polish` value on each rendered slide.
 
-Without the file, none of these keys appear and every other score is unchanged. A broken file is logged and ignored.
+It is not added to `scores.criteria`, so the overall score is the same with or without the model.
+
+Without the file, these keys do not appear. A broken file is logged and ignored.
 `models/` and `*.onnx` are gitignored. For Azure, copy the file into the image next to the other models, for example
 `COPY models/taste/taste_int8.onnx /app/models/taste/` together with `ENV TASTE_MODEL_PATH=/app/models/taste/taste_int8.onnx`.
 
