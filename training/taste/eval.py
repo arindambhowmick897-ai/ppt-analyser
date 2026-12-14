@@ -269,7 +269,7 @@ def score_kit(kit: Path, judgement_files: list[Path], model_path: Path | None = 
 # --------------------------------------------------------------------------- Slides-Align
 
 
-FOLDER_ALIASES = {"skywork": "skyworks", "quark": "quake"}
+FOLDER_ALIASES = {"skywork": "skyworks", "skyworkbanana": "skyworksbanana", "quark": "quake"}
 
 
 def _norm(s: str) -> str:
@@ -315,7 +315,7 @@ def score_slides_align(root: Path, model_path: Path, max_slides: int = 12) -> di
     missing = 0
     for r in records:
         d = deck_dir(r)
-        imgs = sorted(d.glob("*.png"))[:max_slides] if d else []
+        imgs = sorted(p for p in d.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg"))[:max_slides] if d else []
         if not imgs:
             missing += 1
             continue
