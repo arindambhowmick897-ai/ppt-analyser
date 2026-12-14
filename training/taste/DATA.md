@@ -74,3 +74,19 @@ scraped decks, and paid template stores.
 SlidesCarnival, LibreOffice and Marp/reveal.js themes. This teaches the model that dark and colourful themes
 can be good, and it is the theme-swapped versions, not the colours, that get degraded. Use Slides-Align1.5k
 (if its licence allows) and the owner's own decks as the human check.
+
+### Owner's decision (2026-12-14): non-commercial training data is allowed
+
+The data is used only to train the model, and the app is a free, non-commercial portfolio site. So sources marked
+non-commercial (NC) or research-only can be used as well. If the app is ever monetised, retrain without them.
+Sites whose terms ban collecting or redistributing their files are still excluded: SlidesMania, PresentationGO,
+Slidesgo and scraping SlideShare. Their terms don't depend on commercial use.
+
+| Source | Licence (checked) | Plan |
+|---|---|---|
+| Zenodo10K NC decks (~95) | CC BY-NC* | Add. Non-commercial use only |
+| Zenodo10K ND decks (~45) | CC BY-ND* / NC-ND | Add. ND only forbids sharing adapted copies, and the degraded copies are never shared |
+| [PPTArena](https://huggingface.co/datasets/mofengenden/PPTArena) | MIT (dataset card) | Add: 100 real decks (academia, business, design), 587 MB, real .pptx |
+| [Slides-Align1.5k](https://huggingface.co/datasets/Yqy6/Slides-Align) | Code MIT; data licence still to confirm on the HF card | Use as the second human check (~1,500 human rankings of modern AI-made decks), not for training |
+| [InfoVis/Data](https://huggingface.co/datasets/InfoVis/Data) | Annotations CC BY-NC 4.0; images "non-commercial academic research" | Add a sample of its slide images (the full set is ~1.55 TB, too big). Download only a few image shards |
+| SlideVQA | Repo LICENSE not checked; the decks are downloaded from SlideShare | Skip: it means scraping SlideShare |
