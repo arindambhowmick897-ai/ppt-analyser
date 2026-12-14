@@ -39,3 +39,38 @@ Checked on 2026-12-13.
 ## Not used here
 
 `SlideAudit`, `Devpost` (research-only) and `SlideVQA` are listed in CLAUDE.md, but this model does not use them. Check each one's licence before adding it.
+
+## Candidate sources for v2 (web search on 2026-12-14, nothing downloaded yet)
+
+v1 learned that white academic slides are good, because Zenodo10K is almost all white academic slides.
+v2 needs modern, dark-theme and designed decks. Each licence below must be confirmed on the source page before
+anything is downloaded.
+
+**Usable (open licence, can be redistributed or adapted):**
+
+| Source | What | Licence (as stated) | Why it helps |
+|---|---|---|---|
+| [libreoffice-impress-templates](https://github.com/dohliam/libreoffice-impress-templates) | ~250 Impress templates in packs (Apache OpenOffice, Fedora, KDE, LibreOffice CfT...) | CC BY-SA or open, per pack | Real designed themes, some dark. Fill them with Zenodo text to make modern-looking "good" slides |
+| [SlidesCarnival](https://www.slidescarnival.com/?p=27) | Hundreds of modern free templates, many dark | CC BY 4.0, keep the credit. Only reselling unmodified templates is banned | The best fit for modern and dark designs. Download them one by one; no bulk API |
+| [Marp community themes](https://github.com/rnd195/marp-community-themes), [revealjs-themes](https://github.com/dzello/revealjs-themes), reveal.js built-ins (Black, Night) | Markdown slide themes, CSS | MIT | Render Zenodo text in dozens of modern themes to get unlimited synthetic decks |
+| [Datacluster multi-domain sample](https://huggingface.co/datasets/Dataclusterlabspvtltd/multi-domain-powerpoint-presentation-dataset) | Public sample of business, education and other decks | CC BY 4.0 (the full set is paid; don't use it) | Non-academic styles |
+| [govdocs1](https://corpora.tika.apache.org/base/docs/govdocs1/) | ~1M US government files, including many .ppt/.pptx | US public domain (mostly) | Lots of real decks, though old styles (2000s) |
+| Wikimedia Commons presentations | Talk slides as PDF | CC BY / CC BY-SA, per file | Small, varied real talks |
+
+**Evaluation or research only (don't train on these without checking the terms):**
+
+| Source | What | Notes |
+|---|---|---|
+| [SlidesGen-Bench / Slides-Align1.5k](https://github.com/YunqiaoYang/SlidesGen-Bench) (EMNLP 2026) | ~1,500 human preference judgements between AI-generated decks, 9 systems | Human taste labels on modern decks, the closest match to our task. Licence not confirmed: check the repo LICENSE. Ideal as a second human check |
+| [PPTArena](https://huggingface.co/datasets/mofengenden/PPTArena) | 100 real decks, 2,125 slides (academia, business, design) | Card has a `license_note`. Not confirmed |
+| [SlideTailor PSP](https://huggingface.co/datasets/yyyang/SlideTailor-PSP-dataset) | 50 paper-slide pairs plus 10 templates | Annotations CC BY 4.0, slides belong to their owners |
+| InfoVis, LPM (lecture slides), SlideVQA | Slide images | Non-commercial or unclear: skip |
+
+**Not allowed:** SlidesMania (bans putting templates into databases or redistributing them), PresentationGO (bans
+republishing; credit required), Slidesgo (no statement on dataset or training use), SlideShare and other
+scraped decks, and paid template stores.
+
+**Suggested v2 mix:** Zenodo10K for content and variety, plus the same Zenodo text re-laid onto
+SlidesCarnival, LibreOffice and Marp/reveal.js themes. This teaches the model that dark and colourful themes
+can be good, and it is the theme-swapped versions, not the colours, that get degraded. Use Slides-Align1.5k
+(if its licence allows) and the owner's own decks as the human check.
