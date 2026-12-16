@@ -253,7 +253,8 @@ def _iter_shapes(shapes):
     for shape in shapes:
         if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
             # Group children use the group's coordinate space; report the group's box for them.
-            for child in _iter_shapes(shape.shapes):
+            # Nested groups recurse; only the outermost group's box is in slide coordinates.
+            for child, _inner_group in _iter_shapes(shape.shapes):
                 yield child, shape
         else:
             yield shape, None
