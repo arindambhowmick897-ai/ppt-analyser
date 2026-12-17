@@ -1,150 +1,204 @@
-# Deploying to Azure Container Apps (free, no card)
+# Deploying to Azure Container Apps (Azure for Students, no card)
 
-One container serves both the website and the API. It runs on **Azure Container Apps** (Azure for
-Students subscription), scales to zero when nobody is using it, and pulls its image from
-**GitHub Container Registry** (ghcr.io), which is free. Azure Container Registry is not used, because
-it has no free tier.
+One container serves both the website and the API. It runs on **Azure Container Apps**, scales to zero
+when nobody is using it, and pulls its image from **Azure Container Registry** (ACR) in the same region.
+The image is built **in Azure** with `az acr build`: no Docker on the laptop and no GitHub repo needed.
 
 ```
-GitHub push ──► GitHub Actions: test ─► build image ─► push to ghcr.io ─► az containerapp update
-                                                                             │
-visitor ──► https://<app>.<region>.azurecontainerapps.io  (website + API, scales 0 → 1)
+laptop ──az acr build──► ACR Tasks builds the image ──► pptanalyzer.azurecr.io/ppt-analyzer
+   (uploads ~1.1 GB:                                           │ pulled on each cold start
+    code + taste model + fine-tuned coach)                     ▼
+visitor ──► https://ppt-analyzer.<id>.centralindia.azurecontainerapps.io  (website + API, scales 0 → 1)
 ```
+
+Live resources (all in resource group `ppt-analyzer`, region `centralindia`):
+
+| Resource | Name | Notes |
+| --- | --- | --- |
+| Container registry | `pptanalyzer` (Standard) | Free for the first 12 months on Azure for Students |
+| Container Apps environment | `ppt-analyzer-env` | No Log Analytics (it bills per log line) |
+| Container app | `ppt-analyzer` | 2 vCPU / 4 GiB, min 0 / max 1 replicas |
+| Storage account | `pptanalyzermodels` (private, LRS) | Holds the fine-tuned coach GGUF for builds |
+| Budget | `ppt-analyzer-10usd` | $10/month; emails the subscription owner at 50%, 100% and forecast 100% |
 
 ## What it costs
 
-These figures are the monthly free allowance of the Consumption plan, as of 2026. Check the Azure
-pricing page before relying on them.
-
-| Allowance | At 2 vCPU / 4 GiB |
+| Item | Cost |
 | --- | --- |
-| 180,000 vCPU-seconds | 25 hours awake |
-| 360,000 GiB-seconds | 25 hours awake |
-| 2 million requests | far more than needed |
+| Container Apps | Free monthly allowance: 180,000 vCPU-s, 360,000 GiB-s, 2M requests. At 2 vCPU / 4 GiB that is ~25 hours awake a month. |
+| ACR Standard | Free for 12 months (Azure for Students "free services"), then ~$20/month: **see "Month 11" below.** |
+| ACR build (`az acr build`) | Billed per second of build time, about $0.10 per build from the credit. |
+| Blob storage (coach, ~1 GB) | About $0.02/month; 5 GB free for 12 months. |
+| Image pulls | Free (registry and app are in the same region). |
 
-Billing covers **the whole time a replica is awake**. After the last request it stays up for a
-cooldown period (300 s by default) before scaling to zero. One visit therefore costs at least about
-5 minutes, which puts the free tier at roughly **300 visits a month**. Several analyses during one visit
-share the same window. To stretch it further:
+Billing covers the **whole time a replica is awake**, including the cooldown after the last request
+(set to 120 s below). Never set `--min-replicas 1`: an always-on replica uses the free allowance in about
+a day. Azure for Students hard-stops at $100 of credit, so a mistake cannot bill a card, but it could use
+up the credit; the budget alert is there to catch that.
 
-- Lower the cooldown period to 60–120 s (step 6 below).
-- Set a budget alert in the portal: Cost Management → Budgets, for example $5 a month with an alert at
-  50%. Azure for Students hard-stops at $100 of credit, so a mistake cannot bill you, but it could use up
-  the credit.
+**Cold start:** after an idle period the first visitor waits while Azure pulls the ~3 GB image and loads
+the models: expect 30–90 s. The site shows "Waking the server" meanwhile.
 
-Never set `--min-replicas 1`. An always-on replica uses the free allowance in about a day.
+## Commands used (PowerShell, one line each)
 
-**Cold start:** after an idle period the first visitor waits while Azure pulls the image (about 3 GB)
-and the app loads its models. Expect **30–90 seconds**. The site shows "Waking the server up" while this
-happens.
-
-## One-time setup
-
-Run these in PowerShell. Each command is a single line, so it pastes cleanly.
-
-### 1. Push the code to GitHub
-
-The workflow in `.github/workflows/deploy.yml` runs the tests, builds the image and pushes it to
-`ghcr.io/arindambhowmick897-ai/ppt-analyzer`. Until step 7 is done, it stops after the build.
-Check the **Actions** tab until the run is green, which takes 15–25 minutes the first time.
-
-### 2. Install the Azure CLI and sign in
-
-```powershell
-winget install --id Microsoft.AzureCLI --exact
-```
-
-Open a new terminal, then:
+### 1. Sign in and prepare the subscription (once)
 
 ```powershell
 az login
 ```
 
 ```powershell
-az account show --query "{name:name, id:id}" -o table
+az provider register --namespace Microsoft.App --wait
 ```
 
-The name should say *Azure for Students*.
-
-### 3. Register the providers and add the CLI extension
-
 ```powershell
-az provider register --namespace Microsoft.App --wait
+az provider register --namespace Microsoft.ContainerRegistry --wait
 ```
 
 ```powershell
 az extension add --name containerapp --upgrade
 ```
 
-### 4. Create a resource group and environment
+The subscription's policy allows only `malaysiawest`, `uaenorth`, `centralindia`, `eastasia` and
+`indiasouthcentral`.
 
-Azure for Students only allows a few regions. `centralindia` is closest; if it is refused, the error
-message lists the allowed ones.
+### 2. Resource group, registry, environment (once)
 
 ```powershell
 az group create --name ppt-analyzer --location centralindia
 ```
 
-`--logs-destination none` skips Log Analytics, which charges for every log line it ingests.
+```powershell
+az acr create --name pptanalyzer --resource-group ppt-analyzer --location centralindia --sku Standard --admin-enabled false
+```
 
 ```powershell
 az containerapp env create --name ppt-analyzer-env --resource-group ppt-analyzer --location centralindia --logs-destination none
 ```
 
-### 5. Let Azure pull the private image
+### 3. Put the fine-tuned coach in Blob storage (once, or when the coach changes)
 
-While the repository is private, the image is private too. Create a GitHub token that can read packages:
-GitHub → Settings → Developer settings → Personal access tokens → **Tokens (classic)** → scope
-`read:packages` only, expiry 1 year. Then create the app, pasting your token where indicated:
+`az acr build` gives its upload only **one hour**. Over a ~3 Mbit/s home connection the 986 MB coach
+does not make it, so the coach lives in a private storage account and the build downloads it inside
+Azure. Storage costs about $0.02/month (Azure for Students includes 5 GB of blob storage for 12 months).
 
 ```powershell
-az containerapp create --name ppt-analyzer --resource-group ppt-analyzer --environment ppt-analyzer-env --image ghcr.io/arindambhowmick897-ai/ppt-analyzer:latest --registry-server ghcr.io --registry-username arindambhowmick897-ai --registry-password <YOUR_READ_PACKAGES_TOKEN> --target-port 8000 --ingress external --cpu 2 --memory 4Gi --min-replicas 0 --max-replicas 1
+az provider register --namespace Microsoft.Storage --wait
 ```
 
-`--max-replicas 1` caps the cost: requests queue behind each other instead of starting a second copy.
-Print the site address:
+```powershell
+az storage account create --name pptanalyzermodels --resource-group ppt-analyzer --location centralindia --sku Standard_LRS --kind StorageV2 --allow-blob-public-access false --min-tls-version TLS1_2
+```
+
+```powershell
+az storage container create --name models --account-name pptanalyzermodels --auth-mode key
+```
+
+This upload has no time limit (about 45–60 minutes here). Run it from the main checkout:
+
+```powershell
+az storage blob upload --account-name pptanalyzermodels --auth-mode key --container-name models --name coach-qwen2.5-1.5b-q4_k_m.gguf --file models/coach-qwen2.5-1.5b-q4_k_m.gguf --max-connections 4 --overwrite
+```
+
+### 4. Build the image in Azure (every release)
+
+Make a read-only link to the coach that expires in 3 hours. The link ends up in the image history,
+so it must be short-lived. Set the expiry a few hours ahead of now, in UTC:
+
+```powershell
+$coach = az storage blob generate-sas --account-name pptanalyzermodels --auth-mode key --container-name models --name coach-qwen2.5-1.5b-q4_k_m.gguf --permissions r --expiry 2026-12-17T20:00Z --https-only --full-uri -o tsv
+```
+
+The taste model is gitignored, so build from a checkout that has `models/taste/taste_int8.onnx` (the main
+checkout does). `.dockerignore` lets only that model file through (~90 MB upload), and the embedder
+and the coach are downloaded inside the build. The build fails if the taste model is missing (pass
+`--build-arg REQUIRE_TASTE=0` to build without it). Bump the tag each release:
+
+```powershell
+az acr build --registry pptanalyzer --image ppt-analyzer:v1 --image ppt-analyzer:latest --platform linux/amd64 --timeout 7200 --build-arg COACH_URL=$coach --file Dockerfile .
+```
+
+The build itself takes about 10–20 minutes.
+
+### 5. Create the container app (once)
+
+`--registry-identity system` gives the app a managed identity with pull rights on the registry, so no
+password is stored anywhere.
+
+```powershell
+az containerapp create --name ppt-analyzer --resource-group ppt-analyzer --environment ppt-analyzer-env --image pptanalyzer.azurecr.io/ppt-analyzer:v1 --registry-server pptanalyzer.azurecr.io --registry-identity system --target-port 8000 --ingress external --cpu 2 --memory 4Gi --min-replicas 0 --max-replicas 1
+```
+
+`--max-replicas 1` caps the cost: requests queue instead of starting a second copy.
+
+Shorten the scale-to-zero cooldown from 300 s to 120 s (fewer billed seconds per visit):
+
+```powershell
+az resource update --resource-group ppt-analyzer --name ppt-analyzer --resource-type Microsoft.App/containerApps --set properties.template.scale.cooldownPeriod=120
+```
+
+Print the public address:
 
 ```powershell
 az containerapp show --name ppt-analyzer --resource-group ppt-analyzer --query properties.configuration.ingress.fqdn -o tsv
 ```
 
-### 6. Shorten the scale-to-zero cooldown (optional, saves the free allowance)
+### 6. Release a new version
 
-In the portal, open the container app → **Application** → **Scale** and set the cooldown period to
-**120 seconds**. Scaling is configured in the portal here because CLI support for this setting varies
-between versions.
-
-### 7. Let GitHub Actions deploy each new version
-
-Create a service principal that can update only this resource group. Replace `<SUBSCRIPTION_ID>` with
-the id from step 2:
+After step 4 with a new tag:
 
 ```powershell
-az ad sp create-for-rbac --name ppt-analyzer-ci --role contributor --scopes /subscriptions/<SUBSCRIPTION_ID>/resourceGroups/ppt-analyzer --json-auth
+az containerapp update --name ppt-analyzer --resource-group ppt-analyzer --image pptanalyzer.azurecr.io/ppt-analyzer:v2
 ```
 
-Then go to GitHub → repository → Settings → **Secrets and variables → Actions**:
+### 7. Budget alert (once)
 
-- **Secret** `AZURE_CREDENTIALS`: the whole JSON output of the command above.
-- **Variable** `AZURE_CONTAINERAPP`: `ppt-analyzer`
-- **Variable** `AZURE_RESOURCE_GROUP`: `ppt-analyzer`
+Created with the Cost Management REST API (the `az consumption budget` command cannot set alert
+recipients). `budget.json` sets $10/month and emails the subscription **Owner** role:
 
-From now on, every push to `main` that changes the app is tested, built and deployed automatically.
+```json
+{"properties":{"category":"Cost","amount":10,"timeGrain":"Monthly",
+ "timePeriod":{"startDate":"2026-12-01T00:00:00Z","endDate":"2028-12-01T00:00:00Z"},
+ "notifications":{
+  "actual50":{"enabled":true,"operator":"GreaterThanOrEqualTo","threshold":50,"contactRoles":["Owner"],"thresholdType":"Actual"},
+  "actual100":{"enabled":true,"operator":"GreaterThanOrEqualTo","threshold":100,"contactRoles":["Owner"],"thresholdType":"Actual"},
+  "forecast100":{"enabled":true,"operator":"GreaterThanOrEqualTo","threshold":100,"contactRoles":["Owner"],"thresholdType":"Forecasted"}}}}
+```
+
+```powershell
+az rest --method put --url "https://management.azure.com/subscriptions/<SUBSCRIPTION_ID>/providers/Microsoft.Consumption/budgets/ppt-analyzer-10usd?api-version=2023-11-01" --body "@budget.json"
+```
+
+## Month 11 (before December 2027): leave the free registry tier
+
+The free Standard registry ends 12 months after the subscription started. Before then, either:
+
+- **Downgrade to Basic** (~$5/month from the credit, same registry and image, 10 GB is plenty):
+
+  ```powershell
+  az acr update --name pptanalyzer --sku Basic
+  ```
+
+- **Or move to GitHub Container Registry ($0)** once the GitHub repo exists: push the code, let
+  `.github/workflows/deploy.yml` build to `ghcr.io`, point the app at that image with registry
+  credentials (a GitHub token with `read:packages`, or none once the package is public), then delete
+  the ACR (`az acr delete --name pptanalyzer`). CI builds ship without the taste model and with the base
+  coach unless those files are hosted somewhere the workflow can download them (for example a Hugging
+  Face repo and `--build-arg COACH_REPO=...`); decide that before switching.
 
 ## Optional: a separate static front end
 
-The container already serves the website. If you would rather host `web/` on Azure Static Web Apps or
-Cloudflare Pages:
-
-1. Set `window.PPT_API_BASE` in `web/config.js` to the container app URL.
-2. Allow that site to call the API:
+The container already serves the website. To host `web/` on Azure Static Web Apps or Cloudflare Pages
+instead, set `window.PPT_API_BASE` in `web/config.js` to the container app URL and allow that origin:
 
 ```powershell
 az containerapp update --name ppt-analyzer --resource-group ppt-analyzer --set-env-vars ALLOWED_ORIGINS=https://<your-site>
 ```
 
-## Going public
+## Tearing it all down
 
-When you flip the repository to public before the LinkedIn post, also make the package public
-(GitHub → your profile → Packages → ppt-analyzer → Package settings → Change visibility). You can then
-remove the registry token from the container app.
+Deletes everything above (the registry, the image, the app) and stops all charges:
+
+```powershell
+az group delete --name ppt-analyzer
+```

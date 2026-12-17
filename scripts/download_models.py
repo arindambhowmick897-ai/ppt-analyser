@@ -17,6 +17,8 @@ EMBEDDER_REPO = "sentence-transformers/all-MiniLM-L6-v2"
 # (a Hugging Face repo holding COACH_FILE). Otherwise the base Qwen2.5-1.5B-Instruct Q4_K_M GGUF
 # (Apache-2.0); the app uses the tuned file when present and the base one otherwise.
 COACH_REPO = os.environ.get("COACH_REPO", "")
+# Or a direct HTTPS link to the GGUF (the Azure deploy passes a read-only Blob SAS link; see docs/DEPLOY.md).
+COACH_URL = os.environ.get("COACH_URL", "")
 COACH_FILE = os.environ.get("COACH_FILE", "coach-qwen2.5-1.5b-q4_k_m.gguf")
 LLM_REPO = os.environ.get("LLM_REPO", "Qwen/Qwen2.5-1.5B-Instruct-GGUF")
 LLM_FILE = os.environ.get("LLM_FILE", "qwen2.5-1.5b-instruct-q4_k_m.gguf")
@@ -50,14 +52,33 @@ def _fetch(repo: str, filename: str) -> Path:
     return Path(path)
 
 
+def _fetch_url(url: str, target: Path) -> Path:
+    """Stream a file from a plain HTTPS URL (e.g. a short-lived Azure Blob SAS link) to target."""
+    import shutil
+    import urllib.request
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(target.suffix + ".part")
+    with urllib.request.urlopen(url, timeout=60) as resp, open(partial, "wb") as out:
+        shutil.copyfileobj(resp, out, length=8 * 1024 * 1024)
+    if partial.stat().st_size < 100_000_000:
+        partial.unlink()
+        raise SystemExit(f"Download from COACH_URL is too small to be the coach GGUF ({target.name})")
+    partial.rename(target)
+    print(f"Saved fine-tuned coach to {target}")
+    return target
+
+
 def download_llm() -> Path:
     tuned = MODELS_DIR / COACH_FILE
     if tuned.exists() and tuned.stat().st_size > 100_000_000:
         print(f"Fine-tuned coach already present at {tuned}")
         return tuned
+    if COACH_URL:
+        return _fetch_url(COACH_URL, tuned)
     if COACH_REPO:
         return _fetch(COACH_REPO, COACH_FILE)
-    print(f"No fine-tuned coach ({COACH_FILE}) and COACH_REPO unset: using the base model.")
+    print(f"No fine-tuned coach ({COACH_FILE}) and neither COACH_URL nor COACH_REPO set: using the base model.")
     return _fetch(LLM_REPO, LLM_FILE)
 
 

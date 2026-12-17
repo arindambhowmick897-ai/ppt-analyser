@@ -20,9 +20,11 @@ ENV PYTHONUNBUFFERED=1 \
     EMBEDDER_PATH=/app/models/all-MiniLM-L6-v2 \
     TASTE_MODEL_PATH=/app/models/taste/taste_int8.onnx
 # The app uses /app/models/coach-qwen2.5-1.5b-q4_k_m.gguf (fine-tuned) if present, else the base GGUF.
-# The coach comes from the build context (step 2) or, with --build-arg COACH_REPO=<hf user>/<repo>, from
-# Hugging Face. Set LLM_PATH to force a file.
+# The coach is downloaded during the build from COACH_URL (a direct HTTPS link, e.g. a short-lived
+# read-only Azure Blob SAS link; it is recorded in the image history, so let it expire) or from the
+# Hugging Face repo COACH_REPO. Set LLM_PATH to force a file.
 ARG COACH_REPO=""
+ARG COACH_URL=""
 
 WORKDIR /app
 
@@ -31,18 +33,17 @@ COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 # 2) Bake the open-weight models into the image.
-#    From the build context (.dockerignore lets only these two through; both are gitignored, so build
-#    from a checkout that has them, see docs/DEPLOY.md):
-#      models/taste/taste_int8.onnx            v2 taste judge; required unless --build-arg REQUIRE_TASTE=0
-#      models/coach-qwen2.5-1.5b-q4_k_m.gguf   fine-tuned coach; optional
-#    Then download_models.py fetches the embedder, and the base Qwen GGUF only if no coach was copied.
+#    From the build context: models/taste/taste_int8.onnx, the v2 taste judge (.dockerignore lets only
+#    this model file through; it is gitignored, so build from a checkout that has it, see docs/DEPLOY.md).
+#    Required unless --build-arg REQUIRE_TASTE=0.
+#    Then download_models.py fetches the embedder and the coach (COACH_URL or COACH_REPO, else base Qwen).
 ARG REQUIRE_TASTE=1
 COPY models ./models
 RUN if [ -f models/taste/taste_int8.onnx ]; then echo "Taste model baked in"; \
     elif [ "$REQUIRE_TASTE" = "1" ]; then echo "models/taste/taste_int8.onnx is missing from the build context" >&2; exit 1; \
     else echo "No taste model: the visual polish score is disabled"; fi
 COPY scripts ./scripts
-RUN COACH_REPO="$COACH_REPO" uv run --no-sync python scripts/download_models.py && rm -rf /app/models/.cache
+RUN COACH_REPO="$COACH_REPO" COACH_URL="$COACH_URL" uv run --no-sync python scripts/download_models.py && rm -rf /app/models/.cache
 
 # 3) App code.
 COPY app ./app
