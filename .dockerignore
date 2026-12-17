@@ -18,9 +18,11 @@ docs
 CLAUDE.md
 README.md
 
-# Models: only the taste model is sent. The embedder and the coach GGUF are
-# downloaded during the build instead (fast inside Azure, no need to upload them from a laptop).
+# Models: only the taste model and fine-tuned coach are sent (CI fetches both from Azure Blob).
+# The embedder (and the base Qwen GGUF, when there is no coach) are
+# downloaded during the build.
 models/**
 !models/taste/taste_int8.onnx
+!models/coach-qwen2.5-1.5b-q4_k_m.gguf
 # Never ship the biased v1 taste judge.
 models/taste/taste_v1_int8.onnx
