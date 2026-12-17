@@ -173,3 +173,25 @@ def test_web_ui_served():
         assert page.status_code == 200 and "Check my deck" in page.text
         assert client.get("/app.js").status_code == 200
         assert client.get("/health").json()["status"] == "ok"  # API routes still win over the static mount
+
+
+def test_nested_group_shapes_are_read():
+    """A group inside a group (common in infographics) used to crash extraction with
+    "'tuple' object has no attribute 'has_text_frame'"."""
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[5])
+    slide.shapes.title.text = "Monthly scoreboard"
+    outer = slide.shapes.add_group_shape()
+    inner = outer.shapes.add_group_shape()
+    box = inner.shapes.add_textbox(Inches(1), Inches(2), Inches(4), Inches(1))
+    box.text_frame.text = "Revenue grew twelve percent"
+    innermost = inner.shapes.add_group_shape()
+    innermost.shapes.add_textbox(Inches(1), Inches(3.5), Inches(4), Inches(1)).text_frame.text = "Churn fell"
+    outer.shapes.add_textbox(Inches(6), Inches(2), Inches(3), Inches(1)).text_frame.text = "Team of five"
+    buf = io.BytesIO()
+    prs.save(buf)
+
+    deck = analyzer.extract_deck(buf.getvalue())
+    body = deck.slides[0].body_paragraphs
+    assert {"Revenue grew twelve percent", "Churn fell", "Team of five"} <= set(body)
+    analyze_pptx(buf.getvalue(), get_profile("college"), visual=False)
