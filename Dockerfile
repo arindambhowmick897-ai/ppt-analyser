@@ -17,9 +17,11 @@ ENV PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     MODELS_DIR=/app/models \
-    EMBEDDER_PATH=/app/models/all-MiniLM-L6-v2
+    EMBEDDER_PATH=/app/models/all-MiniLM-L6-v2 \
+    TASTE_MODEL_PATH=/app/models/taste/taste_int8.onnx
 # The app uses /app/models/coach-qwen2.5-1.5b-q4_k_m.gguf (fine-tuned) if present, else the base GGUF.
-# Pass --build-arg COACH_REPO=<hf user>/<repo> to bake the fine-tuned coach in; set LLM_PATH to force a file.
+# The coach comes from the build context (step 2) or, with --build-arg COACH_REPO=<hf user>/<repo>, from
+# Hugging Face. Set LLM_PATH to force a file.
 ARG COACH_REPO=""
 
 WORKDIR /app
@@ -28,7 +30,17 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-# 2) Bake the open-weight models into the image (embedder + fine-tuned coach, or base Qwen2.5-1.5B Q4_K_M).
+# 2) Bake the open-weight models into the image.
+#    From the build context (.dockerignore lets only these two through; both are gitignored, so build
+#    from a checkout that has them, see docs/DEPLOY.md):
+#      models/taste/taste_int8.onnx            v2 taste judge; required unless --build-arg REQUIRE_TASTE=0
+#      models/coach-qwen2.5-1.5b-q4_k_m.gguf   fine-tuned coach; optional
+#    Then download_models.py fetches the embedder, and the base Qwen GGUF only if no coach was copied.
+ARG REQUIRE_TASTE=1
+COPY models ./models
+RUN if [ -f models/taste/taste_int8.onnx ]; then echo "Taste model baked in"; \
+    elif [ "$REQUIRE_TASTE" = "1" ]; then echo "models/taste/taste_int8.onnx is missing from the build context" >&2; exit 1; \
+    else echo "No taste model: the visual polish score is disabled"; fi
 COPY scripts ./scripts
 RUN COACH_REPO="$COACH_REPO" uv run --no-sync python scripts/download_models.py && rm -rf /app/models/.cache
 

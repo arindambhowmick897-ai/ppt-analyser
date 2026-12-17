@@ -1,11 +1,27 @@
+# Keep the build context small: `az acr build` uploads everything not listed here.
 .git
+.github
 .venv
-models
+.claude
+training
 tests
+docs
 **/__pycache__
 .pytest_cache
 *.pptx
-*.gguf
+*.ppt
+*.potx
 .env
 .env.*
+*.pem
+*.key
 CLAUDE.md
+README.md
+
+# Models: only the files the image needs are sent. The embedder and the base Qwen GGUF are
+# downloaded during the build instead (fast inside Azure, no need to upload them from a laptop).
+models/**
+!models/taste/taste_int8.onnx
+!models/coach-qwen2.5-1.5b-q4_k_m.gguf
+# Never ship the biased v1 taste judge.
+models/taste/taste_v1_int8.onnx
