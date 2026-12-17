@@ -26,15 +26,24 @@ MODELS_DIR = Path(os.environ.get("MODELS_DIR", Path(__file__).resolve().parent.p
 
 
 def download_embedder() -> Path:
-    from sentence_transformers import SentenceTransformer
+    import shutil
+
+    from huggingface_hub import snapshot_download
 
     target = MODELS_DIR / "all-MiniLM-L6-v2"
-    if (target / "config.json").exists():
+    if (target / "config.json").exists() and (target / "model.safetensors").exists():
         print(f"Embedder already present at {target}")
         return target
-    target.parent.mkdir(parents=True, exist_ok=True)
-    model = SentenceTransformer(EMBEDDER_REPO, device="cpu")
-    model.save(str(target))
+    # Copy the repo's own files (real files, not cache links) rather than SentenceTransformer.save():
+    # in the Linux image that save left config.json but no model.safetensors, so the app fell back
+    # to keyword matching. Only the safetensors weights; skip the onnx/openvino/tf/pytorch copies.
+    snapshot_download(
+        EMBEDDER_REPO, local_dir=str(target),
+        allow_patterns=["*.json", "*/config.json", "model.safetensors", "vocab.txt", "README.md"],
+    )
+    shutil.rmtree(target / ".cache", ignore_errors=True)
+    if not (target / "model.safetensors").exists():
+        raise SystemExit(f"Embedder download incomplete: no model.safetensors in {target}")
     print(f"Saved embedder to {target}")
     return target
 

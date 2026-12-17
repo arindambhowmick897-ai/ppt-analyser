@@ -24,6 +24,12 @@ container**, and the workflow downloads them with a read-only token (`MODELS_SAS
 downloaded from Hugging Face during the build. All three are baked into the image, so nothing is
 fetched at runtime.
 
+The Dockerfile compiles llama-cpp-python itself (a first build stage, adding a few minutes), because the
+upstream prebuilt Linux CPU wheels are linked against musl and cannot load on the Debian image. The last
+build step loads the embedder and the coach as the runtime user, so a model that cannot load fails the
+build instead of silently putting the live site on its fallbacks. After a deploy, `/health` should show
+`"embedder_loaded": true`.
+
 ## Live resources
 
 All in resource group `ppt-analyzer`, region `centralindia`. The subscription's policy only allows

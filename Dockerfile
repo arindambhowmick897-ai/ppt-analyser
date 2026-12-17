@@ -1,5 +1,17 @@
 # PPT Analyzer backend — for Azure Container Apps (scale-to-zero, 2 vCPU / 4 GiB).
 # Models are downloaded at BUILD time and baked into the image, so cold starts never hit Hugging Face.
+
+# 0) llama-cpp-python compiled here: every upstream prebuilt Linux CPU wheel (0.3.2 to 0.3.19) is linked
+#    against musl (libc.musl-x86_64.so.1) and cannot load on this Debian (glibc) image, which silently
+#    left the coach on its rule-based fallback. Portable build (no -march=native) with AVX2, which every
+#    Azure Container Apps host has. Keep the version in step with pyproject.toml.
+FROM python:3.12-slim AS llama-build
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential cmake \
+ && rm -rf /var/lib/apt/lists/*
+ENV CMAKE_ARGS="-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DLLAMA_CURL=OFF"
+RUN pip wheel --no-cache-dir --no-deps --no-binary llama-cpp-python llama-cpp-python==0.3.19 -w /wheels
+
 FROM python:3.12-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /bin/
@@ -28,9 +40,13 @@ ARG COACH_URL=""
 
 WORKDIR /app
 
-# 1) Dependencies (cached layer; CPU-only torch and prebuilt CPU llama.cpp wheel via pyproject indexes).
+# 1) Dependencies (cached layer; CPU-only torch via the pyproject index; llama.cpp from stage 0).
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
+#    Swap the locked (musl) llama-cpp-python for the glibc build from stage 0.
+COPY --from=llama-build /wheels /tmp/wheels
+RUN uv pip install --no-config --python /app/.venv/bin/python --no-deps --reinstall /tmp/wheels/*.whl \
+ && rm -rf /tmp/wheels
 
 # 2) Bake the open-weight models into the image.
 #    From the build context: models/taste/taste_int8.onnx, the v2 taste judge (.dockerignore lets only
@@ -55,6 +71,13 @@ ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PATH="/app/.venv/bin:$PATH"
 # Read-only access to /app is enough (no chown: it would copy the 1 GB model into a second layer).
 RUN useradd --create-home --uid 10001 appuser
 USER appuser
+
+# Fail the build, not the live site, if a model cannot load as the runtime user (the app itself only
+# logs such failures and falls back to keyword matching / rule-based coaching).
+RUN python -c "from app.analyzer import EMBEDDER; from app.critique import LLM; \
+assert EMBEDDER.get() is not None, 'embedder did not load'; \
+assert LLM.get() is not None, 'coach LLM did not load'; \
+print('Models load OK:', LLM.path)"
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers"]
