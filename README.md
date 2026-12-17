@@ -79,7 +79,7 @@ uv run pytest
 | `MAX_UPLOAD_MB` | `50` | Upload size limit |
 | `EMBEDDER_PATH` | `models/all-MiniLM-L6-v2` | Local sentence-transformers model |
 | `DISABLE_EMBEDDER` | unset | Set to `1` to use keyword matching only |
-| `LLM_PATH` | `models/qwen2.5-1.5b-instruct-q4_k_m.gguf` | GGUF model for coaching |
+| `LLM_PATH` | `models/coach-qwen2.5-1.5b-q4_k_m.gguf` if present, else `models/qwen2.5-1.5b-instruct-q4_k_m.gguf` | GGUF model for coaching |
 | `DISABLE_LLM` | unset | Set to `1` to always use rule-based coaching |
 | `LLM_THREADS` | CPU count (max 8) | llama.cpp threads |
 | `SOFFICE_PATH` | auto-detected | LibreOffice executable |

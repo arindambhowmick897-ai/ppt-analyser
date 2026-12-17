@@ -17,19 +17,27 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-DEFAULT_LLM = Path(__file__).resolve().parent.parent / "models" / "qwen2.5-1.5b-instruct-q4_k_m.gguf"
-MAX_TOKENS = int(os.environ.get("CRITIQUE_MAX_TOKENS", "380"))
+MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+# Fine-tuned coach (LoRA on Qwen2.5-1.5B-Instruct, see training/coach/): more slide-specific advice and no
+# invented numbers on the 20-deck eval. Falls back to the base model when the tuned file is not present.
+TUNED_LLM = MODELS_DIR / "coach-qwen2.5-1.5b-q4_k_m.gguf"
+BASE_LLM = MODELS_DIR / "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+DEFAULT_LLM = TUNED_LLM if TUNED_LLM.exists() else BASE_LLM
+MAX_TOKENS = int(os.environ.get("CRITIQUE_MAX_TOKENS", "420"))
 TIMEOUT_S = float(os.environ.get("CRITIQUE_TIMEOUT_S", "90"))
 QUEUE_WAIT_S = float(os.environ.get("CRITIQUE_QUEUE_WAIT_S", "20"))
 
 SYSTEM_PROMPT = (
-    "You are a concise, encouraging presentation coach. Turn the audit into coaching for the presenter. "
-    "Rules: keep the PRIORITY FIXES in the given order with exactly the given slide numbers; "
-    "never invent numbers, slide titles, names or sections; plain text only; under 170 words. "
-    "Format: one verdict sentence that states the score and the strongest and weakest areas; "
-    "then 'Top priorities:' with one numbered line per priority fix, saying what to do and why it matters "
-    "for the stated audience (refer to them only as the stated audience); "
-    "then one line starting 'Tip:' with a delivery tip suited to that audience."
+    "You are a concise, encouraging presentation coach. Turn the audit facts into specific coaching for the presenter. "
+    "Rules: use only the facts given; never invent numbers, results, names or sections (every number you write must "
+    "appear in the facts); plain text only; under 190 words. "
+    "Format: one verdict sentence that states the score and the strongest and weakest areas. "
+    "Then 'Slide by slide:' with one line per slide listed under SLIDES TO COACH, in the given order, starting "
+    "'- Slide N:'. Say exactly what to cut, keep, merge or split, quoting a few of the slide's own words, and end the "
+    "line with a suggested title in quotes that states the slide's point using only its own content. "
+    "Then 'Deck-wide:' with numbered lines for the PRIORITY FIXES not already covered slide by slide (missing "
+    "sections, timing, fonts, colours), saying where and why it matters for the stated audience. "
+    "Then one line starting 'Tip:' with a delivery tip suited to that audience."
 )
 
 AUDIENCE = {
@@ -45,21 +53,30 @@ CRITERIA_LABELS = {
 }
 
 EXAMPLE_FACTS = """Purpose: Investor pitch. Audience: investors.
-Score: 48/100. Strongest: structure (80). Weakest: typography (30).
+Score: 48/100. Strongest: structure (80). Weakest: font sizes (30).
 PRIORITY FIXES:
-1. Increase small font sizes: Raise all body text to at least 28 pt (slides 2, 5)
+1. Increase small font sizes: Raise all body text to at least 28 pt; cut words if it no longer fits. (slides 2, 5)
 2. Add the 'Traction' section: No slide covers Traction. Add it after slide 4.
-3. Fix low-contrast text: Use dark text on light backgrounds (slide 3)"""
+3. Fix low-contrast text: Use dark text on light backgrounds (slide 3)
+SLIDES TO COACH:
+Slide 2 "Market" (64 words, 7 lines). Problems: 64 words (limit 30 for Investor pitch); Text as small as 14 pt (minimum 28 pt).
+Text: "Global freight spend is $9T" | "SMEs ship 40% of freight" | "Most brokers still use phone and email" | "Fragmented carriers" | "Opportunity in Asia"
+Slide 3 "Our approach" (22 words, 3 lines). Problems: Text contrast 2.1:1 (needs 4.5:1).
+Text: "Instant quotes from 300 carriers" | "Live tracking" | "Pay on delivery"
+OUTLINE: 1 FreightLink | 2 Market | 3 Our approach | 4 Product demo | 5 Team | 6 The ask
+Context: limits: 30 words per slide, 28 pt minimum font."""
 
-EXAMPLE_ANSWER = """Your deck scores 48/100: the story is well structured, but the typography is holding it back.
+EXAMPLE_ANSWER = """Your deck scores 48/100: the story is well structured, but small font sizes are holding it back.
 
-Top priorities:
-1. Raise the body text on slides 2 and 5 to at least 28 pt, because investors often read decks on a laptop or phone.
+Slide by slide:
+- Slide 2: keep "Global freight spend is $9T" and "SMEs ship 40% of freight", cut "Fragmented carriers" and "Opportunity in Asia" or move them to your notes, and set what is left in large type. Suggested title: "SMEs ship 40% of a $9T freight market".
+- Slide 3: the three points are clear; put them in dark text on a light background so they read from the back row. Suggested title: "Instant quotes from 300 carriers".
+
+Deck-wide:
+1. Raise the body text on slide 5 to at least 28 pt too; investors often read decks on a laptop or phone.
 2. Add a Traction slide after slide 4; investors want proof that customers already want this.
-3. Fix the low-contrast text on slide 3 so it stays readable on any projector.
 
 Tip: Rehearse until you can state each slide's point in one sentence."""
-
 
 class _LLM:
     def __init__(self):
@@ -99,9 +116,54 @@ class _LLM:
 LLM = _LLM()
 
 
+SEVERITY_WEIGHT = {"high": 3.0, "medium": 2.0, "low": 1.0}
+MAX_COACH_SLIDES = 3
+MAX_TEXT_LINES = 4
+MAX_OUTLINE = 24
+
+
+def _clip(text: str, n: int) -> str:
+    text = " ".join(str(text).split()).replace('"', "'")
+    if len(text) <= n:
+        return text
+    cut = text[:n].rsplit(" ", 1)[0]
+    return (cut or text[:n]) + "..."
+
+
+def coach_slides(report: dict, limit: int = MAX_COACH_SLIDES) -> list[dict]:
+    """The slides with the heaviest slide-level flags, most severe first (ties: earlier slide first)."""
+    weighted = []
+    for s in report.get("slides") or []:
+        flags = s.get("flags") or []
+        if flags:
+            w = sum(SEVERITY_WEIGHT.get(f.get("severity"), 1.0) for f in flags)
+            weighted.append((-w, s.get("index", 0), s))
+    weighted.sort(key=lambda t: (t[0], t[1]))
+    return [s for _, _, s in weighted[:limit]]
+
+
+def _slide_facts(s: dict) -> list[str]:
+    title = f'"{_clip(s["title"], 60)}"' if s.get("title") else "(no title)"
+    bits = [f"{s.get('word_count', 0)} words", f"{len(s.get('text') or [])} lines"]
+    for key, word in (("image_count", "image"), ("chart_count", "chart"), ("table_count", "table")):
+        if s.get(key):
+            bits.append(f"{s[key]} {word}{'s' if s[key] > 1 else ''}")
+    seen, problems = set(), []
+    for f in s.get("flags") or []:
+        msg = _clip(f.get("message", ""), 90).rstrip(".")
+        if msg and msg not in seen and len(problems) < 4:
+            seen.add(msg)
+            problems.append(msg)
+    out = [f"Slide {s.get('index')} {title} ({', '.join(bits)}). Problems: {'; '.join(problems)}."]
+    lines = [_clip(t, 70) for t in (s.get("text") or []) if str(t).strip()][:MAX_TEXT_LINES]
+    if lines:
+        out.append("Text: " + " | ".join(f'"{t}"' for t in lines))
+    return out
+
+
 def build_facts(report: dict) -> str:
-    """Compact, model-friendly summary. Leads with the already-ranked fixes so a small model
-    rephrases verified facts instead of reasoning over raw data (much less hallucination)."""
+    """Compact, model-friendly summary. Leads with the already-ranked fixes, then the weakest slides with their
+    own words, so a small model can coach slide by slide using verified facts only."""
     p, d, sc = report.get("profile", {}), report.get("deck", {}), report.get("scores", {})
     crit = sc.get("criteria") or {}
     audience = AUDIENCE.get(p.get("key"), "your audience")
@@ -122,12 +184,33 @@ def build_facts(report: dict) -> str:
     if not report.get("top_fixes"):
         lines.append("(none: the deck passed every check)")
 
+    weak = coach_slides(report)
+    if weak:
+        lines.append("SLIDES TO COACH:")
+        for s in weak:
+            lines.extend(_slide_facts(s))
+    slides = report.get("slides") or []
+    if slides:
+        outline = " | ".join(f"{s.get('index')} {_clip(s.get('title') or '(no title)', 40)}" for s in slides[:MAX_OUTLINE])
+        more = f" | ... ({len(slides) - MAX_OUTLINE} more)" if len(slides) > MAX_OUTLINE else ""
+        lines.append(f"OUTLINE: {outline}{more}")
+
     extra = []
     if d.get("time_limit_min"):
         extra.append(f"{d.get('analyzed_slides')} slides for {d['time_limit_min']:g} minutes")
     extra.append(f"limits: {p.get('max_words_per_slide')} words per slide, {p.get('min_font_pt')} pt minimum font")
     lines.append("Context: " + "; ".join(extra) + ".")
     return "\n".join(lines)
+
+
+def chat_messages(report: dict) -> list[dict]:
+    """The exact chat sent to the model; the fine-tuned coach is trained on this same format."""
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": EXAMPLE_FACTS},
+        {"role": "assistant", "content": EXAMPLE_ANSWER},
+        {"role": "user", "content": build_facts(report)},
+    ]
 
 
 def fallback_text(report: dict) -> str:
@@ -155,14 +238,8 @@ def stream_critique(report: dict) -> Iterator[dict]:
     produced = False
     try:
         t0 = time.monotonic()
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": EXAMPLE_FACTS},
-            {"role": "assistant", "content": EXAMPLE_ANSWER},
-            {"role": "user", "content": build_facts(report)},
-        ]
         stream = model.create_chat_completion(
-            messages=messages, stream=True, max_tokens=MAX_TOKENS,
+            messages=chat_messages(report), stream=True, max_tokens=MAX_TOKENS,
             temperature=0.2, top_p=0.9, repeat_penalty=1.05,
         )
         for chunk in stream:

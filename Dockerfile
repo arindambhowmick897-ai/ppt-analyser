@@ -17,8 +17,10 @@ ENV PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     MODELS_DIR=/app/models \
-    EMBEDDER_PATH=/app/models/all-MiniLM-L6-v2 \
-    LLM_PATH=/app/models/qwen2.5-1.5b-instruct-q4_k_m.gguf
+    EMBEDDER_PATH=/app/models/all-MiniLM-L6-v2
+# The app uses /app/models/coach-qwen2.5-1.5b-q4_k_m.gguf (fine-tuned) if present, else the base GGUF.
+# Pass --build-arg COACH_REPO=<hf user>/<repo> to bake the fine-tuned coach in; set LLM_PATH to force a file.
+ARG COACH_REPO=""
 
 WORKDIR /app
 
@@ -26,9 +28,9 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-# 2) Bake the open-weight models into the image (embedder + Qwen2.5-1.5B-Instruct Q4_K_M GGUF).
+# 2) Bake the open-weight models into the image (embedder + fine-tuned coach, or base Qwen2.5-1.5B Q4_K_M).
 COPY scripts ./scripts
-RUN uv run --no-sync python scripts/download_models.py && rm -rf /app/models/.cache
+RUN COACH_REPO="$COACH_REPO" uv run --no-sync python scripts/download_models.py && rm -rf /app/models/.cache
 
 # 3) App code.
 COPY app ./app
