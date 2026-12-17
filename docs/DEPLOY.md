@@ -45,7 +45,7 @@ All in resource group `ppt-analyzer`, region `centralindia`. The subscription's 
 | GitHub Actions + ghcr.io | Free (private repos: 2,000 Actions minutes/month; a build takes ~15–25 min). |
 
 Billing covers the **whole time a replica is awake**, including the cooldown after the last request
-(set to 120 s below). Never set `--min-replicas 1`: an always-on replica uses the free allowance in about
+(Azure's default is 300 s; see step 4). Never set `--min-replicas 1`: an always-on replica uses the free allowance in about
 a day. Azure for Students hard-stops at $100 of credit, so a mistake cannot bill a card, but it could use
 up the credit; the budget alert is there to catch that.
 
@@ -139,12 +139,16 @@ placeholder:
 az containerapp create --name ppt-analyzer --resource-group ppt-analyzer --environment ppt-analyzer-env --image ghcr.io/arindambhowmick897-ai/ppt-analyzer:latest --registry-server ghcr.io --registry-username arindambhowmick897-ai --registry-password <READ_PACKAGES_TOKEN> --target-port 8000 --ingress external --cpu 2 --memory 4Gi --min-replicas 0 --max-replicas 1
 ```
 
-`--max-replicas 1` caps the cost: requests queue instead of starting a second copy. Shorten the
-scale-to-zero cooldown from 300 s to 120 s (fewer billed seconds per visit):
+`--max-replicas 1` caps the cost: requests queue instead of starting a second copy.
 
-```powershell
-az resource update --resource-group ppt-analyzer --name ppt-analyzer --resource-type Microsoft.App/containerApps --set properties.template.scale.cooldownPeriod=120
-```
+The scale-to-zero cooldown stays at Azure's default of **300 s**. Lowering it to 120 s would save billed
+seconds per visit, but neither CLI route worked here (December 2026):
+- `az resource update ... --set properties.template.scale.cooldownPeriod=120` fails with
+  `ContainerAppSecretInvalid`, because the stored registry password is not returned to the client.
+- A PATCH through the REST API is rejected by API version 2024-03-01, and accepted by 2025-01-01 but
+  not applied.
+
+Try the portal (container app → Application → Scale) if you want it.
 
 Print the public address:
 
