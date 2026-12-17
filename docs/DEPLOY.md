@@ -105,7 +105,7 @@ Re-run the matching upload whenever a model is retrained.
 
 ### 3. GitHub: private repo, models secret, push
 
-1. On github.com create a **private** repository `ppt-analyzer` with no README, license or .gitignore.
+1. On github.com create a **private** repository `ppt-analyser` with no README, license or .gitignore.
 2. Make a read-only token for the `models` container, valid for one year, and copy it to the
    clipboard. It never appears on screen:
 
@@ -118,7 +118,7 @@ Re-run the matching upload whenever a model is retrained.
 3. Push. The first push asks you to sign in to GitHub in the browser:
 
    ```powershell
-   git remote add origin https://github.com/arindambhowmick897-ai/ppt-analyzer.git
+   git remote add origin https://github.com/arindambhowmick897-ai/ppt-analyser.git
    ```
 
    ```powershell
