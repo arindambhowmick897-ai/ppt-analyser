@@ -17,7 +17,12 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-DEFAULT_LLM = Path(__file__).resolve().parent.parent / "models" / "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+# Fine-tuned coach (LoRA on Qwen2.5-1.5B-Instruct, see training/coach/): more slide-specific advice and no
+# invented numbers on the 20-deck eval. Falls back to the base model when the tuned file is not present.
+TUNED_LLM = MODELS_DIR / "coach-qwen2.5-1.5b-q4_k_m.gguf"
+BASE_LLM = MODELS_DIR / "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+DEFAULT_LLM = TUNED_LLM if TUNED_LLM.exists() else BASE_LLM
 MAX_TOKENS = int(os.environ.get("CRITIQUE_MAX_TOKENS", "420"))
 TIMEOUT_S = float(os.environ.get("CRITIQUE_TIMEOUT_S", "90"))
 QUEUE_WAIT_S = float(os.environ.get("CRITIQUE_QUEUE_WAIT_S", "20"))

@@ -48,4 +48,4 @@ uv run python -m training.coach.evaluate eval_reports.jsonl coach_eval --threads
 ```
 
 4. Swap the model only if `tuned` wins on specificity, has no more invented numbers, and stays under about 20 s:
-   set `LLM_PATH=models/coach-qwen2.5-1.5b-q4_k_m.gguf` (or bake it into the Docker image under that name).
+   the app now prefers `models/coach-qwen2.5-1.5b-q4_k_m.gguf` when present (see `eval_table.md`); in Docker pass `--build-arg COACH_REPO=<hf repo>`.
