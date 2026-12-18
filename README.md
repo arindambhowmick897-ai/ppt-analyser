@@ -4,7 +4,7 @@ Upload a `.pptx`, pick what the deck is for, and get an objective content and de
 ready-to-paste prompt for your favourite AI assistant. Everything runs on self-hosted open-weight
 models. Uploaded files are processed in memory and never stored.
 
-> Status: **Phase 2** (backend API with visual analysis, AI coaching and PDF export). The web UI is next.
+> **Live demo:** https://ppt-analyzer.politemeadow-ed46eda2.centralindia.azurecontainerapps.io (the first load after a quiet spell takes a few seconds while the server wakes up)
 
 ## What it checks
 
