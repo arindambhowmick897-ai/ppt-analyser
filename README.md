@@ -6,6 +6,24 @@ models. Uploaded files are processed in memory and never stored.
 
 > **Live demo:** https://ppt-analyzer.politemeadow-ed46eda2.centralindia.azurecontainerapps.io (the first load after a quiet spell takes a few seconds while the server wakes up)
 
+![PPT Analyzer home page: "See your slides from the back row", with a sample slide marked up in red](docs/screenshots/landing.png)
+
+## Screenshots
+
+A real 14-slide project review deck, checked as a "Project review / viva":
+
+**The score, the five fixes that matter most, and notes from the fine-tuned AI coach**
+
+![Report: overall score 52/100 with per-criterion bars, a ranked fix list, and speaker notes written by the self-hosted Qwen2.5 coach](docs/screenshots/report.png)
+
+**Every problem circled on the slide itself**
+
+![Slide viewer: an Abstract slide with red numbered boxes around a 153-word text block and 11.5 pt bullets, each explained on the right](docs/screenshots/slide-review.png)
+
+**The storyline: which expected sections are covered, and where a missing one should go**
+
+![Storyline: seven sections covered with their slide numbers; References missing, to be added after slide 11](docs/screenshots/storyline.png)
+
 ## What it checks
 
 | Area | Checks |
