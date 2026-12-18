@@ -211,6 +211,12 @@ az role assignment create --assignee-object-id <SP_OBJECT_ID> --assignee-princip
  "subject": "repo:arindambhowmick897-ai/ppt-analyser:ref:refs/heads/main", "audiences": ["api://AzureADTokenExchange"]}
 ```
 
+GitHub may present the subject with the owner and repository IDs instead of names (the login then fails with
+`AADSTS700213: No matching federated identity record`). This repository needs both forms, so add a second
+credential (`github-main-ids`) whose subject is
+`repo:arindambhowmick897-ai@295534706/ppt-analyser@1500985779:ref:refs/heads/main`; the failed run's log
+prints the exact subject.
+
 Then add these repository **variables** (GitHub → Settings → Secrets and variables → Actions → Variables);
 they are IDs, not secrets: `AZURE_CLIENT_ID` (the app ID), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`,
 `AZURE_CONTAINERAPP=ppt-analyzer` and `AZURE_RESOURCE_GROUP=ppt-analyzer`. Delete `AZURE_CONTAINERAPP` to
