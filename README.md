@@ -86,3 +86,7 @@ uv run pytest
 | `RENDER_TMPDIR` | `/dev/shm` if available | Scratch folder for the few-second conversion |
 | `MAX_VISUAL_SLIDES` | `60` | Slides rendered and checked visually |
 | `SERVE_WEB` | `1` | Set to `0` to serve only the API (when the site is hosted elsewhere) |
+
+## License
+
+MIT. See [LICENSE](LICENSE). The trained model files are not in this repository.
