@@ -85,16 +85,36 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
-    # Runs only once the Azure secrets from docs/DEPLOY.md exist; until then the workflow just builds.
-    if: ${{ vars.AZURE_CONTAINERAPP != '' }}
+    timeout-minutes: 30
+    # Runs only once the Azure variables from docs/DEPLOY.md exist; until then the workflow just builds.
+    # Keyless login (OIDC): Azure trusts GitHub's token for this repo's main branch, so no password is stored.
+    if: ${{ vars.AZURE_CONTAINERAPP != '' && github.ref == 'refs/heads/main' }}
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Point the container app at the new image
         run: |
           az extension add --name containerapp --upgrade --only-show-errors
           az containerapp update \
             --name "${{ vars.AZURE_CONTAINERAPP }}" \
             --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --image "${{ needs.build.outputs.image }}"
+            --image "${{ needs.build.outputs.image }}" \
+            --query "properties.latestRevisionName" -o tsv
+      - name: Check the live site is healthy and every model loaded
+        run: |
+          host=$(az containerapp show --name "${{ vars.AZURE_CONTAINERAPP }}" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" --query properties.configuration.ingress.fqdn -o tsv)
+          for i in $(seq 1 20); do
+            body=$(curl -fsS --max-time 60 "https://$host/health" || true)
+            echo "$body"
+            case "$body" in *'"embedder_loaded":true'*'"llm_available":true'*) exit 0 ;; esac
+            sleep 15
+          done
+          echo "::error::https://$host/health did not report every model loaded"
+          exit 1

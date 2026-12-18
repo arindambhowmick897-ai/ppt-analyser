@@ -182,22 +182,39 @@ az rest --method put --url "https://management.azure.com/subscriptions/<SUBSCRIP
 
 ## Releasing a new version
 
-Push to `main`. The workflow tests, builds and pushes `ghcr.io/...:latest` and `:<commit sha>`. Then point
-the app at the new image:
+Push to `main`. The workflow tests, builds and pushes `ghcr.io/...:latest` and `:<commit sha>`, then its
+`deploy` job points the app at the new image and waits until `/health` reports every model loaded. A push
+that touches only docs or the README does not run the workflow (see `paths:` in the workflow).
+
+To roll back, or to deploy by hand, point the app at any earlier image:
 
 ```powershell
 az containerapp update --name ppt-analyzer --resource-group ppt-analyzer --image ghcr.io/arindambhowmick897-ai/ppt-analyzer:<commit sha>
 ```
 
-**Optional, automatic deploys:** the workflow's `deploy` job does that last step itself once the
-repository has a secret `AZURE_CREDENTIALS` (a service principal limited to this resource group) and the
-variables `AZURE_CONTAINERAPP=ppt-analyzer` and `AZURE_RESOURCE_GROUP=ppt-analyzer`:
+### How the automatic deploy logs in (set up once, no password stored)
+
+The deploy job uses GitHub's keyless login (OIDC): Azure trusts GitHub's short-lived token, but only for
+workflow runs on `main` of this repository, and the identity can change only the container app.
 
 ```powershell
-az ad sp create-for-rbac --name ppt-analyzer-ci --role contributor --scopes /subscriptions/<SUBSCRIPTION_ID>/resourceGroups/ppt-analyzer --json-auth
+az ad app create --display-name ppt-analyzer-ci --query appId -o tsv
+az ad sp create --id <APP_ID>
+az ad app federated-credential create --id <APP_ID> --parameters "@fc.json"
+az role assignment create --assignee-object-id <SP_OBJECT_ID> --assignee-principal-type ServicePrincipal --role Contributor --scope /subscriptions/<SUBSCRIPTION_ID>/resourceGroups/ppt-analyzer/providers/Microsoft.App/containerapps/ppt-analyzer
 ```
 
-Paste the whole JSON output as `AZURE_CREDENTIALS`.
+`fc.json`:
+
+```json
+{"name": "github-main", "issuer": "https://token.actions.githubusercontent.com",
+ "subject": "repo:arindambhowmick897-ai/ppt-analyser:ref:refs/heads/main", "audiences": ["api://AzureADTokenExchange"]}
+```
+
+Then add these repository **variables** (GitHub → Settings → Secrets and variables → Actions → Variables);
+they are IDs, not secrets: `AZURE_CLIENT_ID` (the app ID), `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`,
+`AZURE_CONTAINERAPP=ppt-analyzer` and `AZURE_RESOURCE_GROUP=ppt-analyzer`. Delete `AZURE_CONTAINERAPP` to
+switch automatic deploys off. To revoke access entirely: `az ad app delete --id <APP_ID>`.
 
 ## Going public (LinkedIn launch)
 
